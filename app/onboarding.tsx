@@ -44,6 +44,7 @@ import { effectiveNow, localDateString, monthKeyForDate } from '@/src/domain/dat
 import type { LoanPlan } from '@/src/domain/loans';
 import { scheduleNotificationRefresh } from '@/src/notifications/schedule';
 import { Banner, Button, Chip, monthLabel } from '@/src/ui/controls';
+import { CurrencyPicker } from '@/src/ui/CurrencyPicker';
 import { DatePickerField } from '@/src/ui/DatePickerField';
 import { PageLayout } from '@/src/ui/PageLayout';
 import { formatXAF } from '@/src/ui/theme';
@@ -621,6 +622,12 @@ export default function OnboardingScreen() {
               placeholder="e.g. Teacher, Engineer, Student"
               value={info.profession}
             />
+          </Field>
+          <Field label="Currency">
+            <CurrencyPicker />
+            <Text className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Used as the label for all amounts. You can change it later in Settings.
+            </Text>
           </Field>
           <Button
             label={busy ? 'Saving…' : 'Continue'}
