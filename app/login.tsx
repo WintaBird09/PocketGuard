@@ -62,12 +62,16 @@ export default function LoginScreen() {
         secureTextEntry
         value={password}
       />
-      <Link
-        href={{ pathname: '/forgot-password', params: trimmedEmail ? { email: trimmedEmail } : {} }}
-        className="mb-4 text-right text-sm font-semibold text-slate-600 dark:text-slate-300"
-      >
-        Forgot password?
-      </Link>
+      <Text className="mb-4 self-end text-sm font-semibold text-slate-600 dark:text-slate-300">
+        <Link
+          href={{
+            pathname: '/forgot-password',
+            params: trimmedEmail ? { email: trimmedEmail } : {},
+          }}
+        >
+          Forgot password?
+        </Link>
+      </Text>
 
       <Button
         label={busy ? 'Please wait…' : 'Sign in'}
