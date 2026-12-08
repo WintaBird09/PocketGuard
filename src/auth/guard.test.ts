@@ -19,8 +19,14 @@ describe('resolveAuthRedirect', () => {
     }
   });
 
-  it('lets signed-out users reach login, signup and the sign-in callback', () => {
-    for (const segments of [['login'], ['signup'], ['auth', 'callback']]) {
+  it('lets signed-out users reach login, signup, password reset and the sign-in callback', () => {
+    for (const segments of [
+      ['login'],
+      ['signup'],
+      ['forgot-password'],
+      ['auth', 'callback'],
+      ['auth', 'reset-password'],
+    ]) {
       expect(resolveAuthRedirect({ ...out, segments })).toBeNull();
     }
   });
@@ -31,7 +37,14 @@ describe('resolveAuthRedirect', () => {
     expect(resolveAuthRedirect({ ...signedIn, segments: ['onboarding'] })).toBeNull();
     expect(resolveAuthRedirect({ ...signedIn, segments: ['login'] })).toBe('/(tabs)');
     expect(resolveAuthRedirect({ ...signedIn, segments: ['signup'] })).toBe('/(tabs)');
+    expect(resolveAuthRedirect({ ...signedIn, segments: ['forgot-password'] })).toBe('/(tabs)');
     expect(resolveAuthRedirect({ ...signedIn, segments: ['auth', 'callback'] })).toBe('/(tabs)');
+  });
+
+  it('keeps users on the reset-password screen after the recovery link signs them in', () => {
+    const segments = ['auth', 'reset-password'];
+    expect(resolveAuthRedirect({ signedIn: true, profileComplete: true, segments })).toBeNull();
+    expect(resolveAuthRedirect({ signedIn: true, profileComplete: false, segments })).toBeNull();
   });
 
   it('sends signed-in users with an incomplete profile to onboarding', () => {

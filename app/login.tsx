@@ -56,12 +56,18 @@ export default function LoginScreen() {
         autoCapitalize="none"
         autoComplete="current-password"
         autoCorrect={false}
-        className={`${inputClass} mb-4`}
+        className={`${inputClass} mb-2`}
         onChangeText={setPassword}
         placeholder="Password"
         secureTextEntry
         value={password}
       />
+      <Link
+        href={{ pathname: '/forgot-password', params: trimmedEmail ? { email: trimmedEmail } : {} }}
+        className="mb-4 text-right text-sm font-semibold text-slate-600 dark:text-slate-300"
+      >
+        Forgot password?
+      </Link>
 
       <Button
         label={busy ? 'Please wait…' : 'Sign in'}

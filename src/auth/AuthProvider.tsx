@@ -31,6 +31,8 @@ type AuthContextValue = {
   householdBootstrapStatus: HouseholdBootstrapStatus;
   householdBootstrapError: string | null;
   sendMagicLink: (email: string) => Promise<void>;
+  // Sends a password recovery link; never reveals whether the email has an account.
+  sendPasswordReset: (email: string) => Promise<void>;
   signInWithPassword: (email: string, password: string) => Promise<void>;
   // Resolves true when the account was created but the email must be confirmed first.
   signUpWithPassword: (email: string, password: string) => Promise<boolean>;
@@ -218,6 +220,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           options: { emailRedirectTo: Linking.createURL('auth/callback') },
         });
         if (requestError) throw requestError;
+      },
+      async sendPasswordReset(email) {
+        if (!supabase) throw new Error(authConfigurationError ?? 'Supabase is not configured.');
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+          email.trim().toLowerCase(),
+          { redirectTo: Linking.createURL('auth/reset-password') },
+        );
+        if (resetError) throw resetError;
       },
       async signInWithPassword(email, password) {
         if (!supabase) throw new Error(authConfigurationError ?? 'Supabase is not configured.');

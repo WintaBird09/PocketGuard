@@ -5,8 +5,9 @@ account's data is stored in its own local database on the device.
 
 ## Accounts and data isolation
 
-- The app opens on the login screen. Signed-out users can only reach login, sign-up and the
-  sign-in callback; everything else redirects to login. Order: sign in → onboarding → home.
+- The app opens on the login screen. Signed-out users can only reach login, sign-up,
+  forgot-password and the auth callback/reset screens; everything else redirects to login.
+  Order: sign in → onboarding → home.
 - Onboarding has two steps: personal details (name, phone, date of birth via a calendar,
   profession — saved in the Supabase account's user metadata), then this month's budget
   (expected income and an amount per budget line, with quick-add suggestions).
@@ -14,9 +15,14 @@ account's data is stored in its own local database on the device.
 - Each account gets a separate SQLite file. The first account to sign in after upgrading from a
   pre-accounts build adopts the existing on-device data; later accounts start empty.
 - Sign-out keeps that account's unsynced changes on the device. Scheduled alerts are cancelled.
-- Supabase: enable the Email provider (password) and add the redirect URL
-  `pocketguard://auth/callback`. Set `EXPO_PUBLIC_SUPABASE_URL` and
+- Supabase: enable the Email provider (password) and add the redirect URLs
+  `pocketguard://auth/callback` and `pocketguard://auth/reset-password` (the second one is
+  required for the "Forgot password?" email link). Set `EXPO_PUBLIC_SUPABASE_URL` and
   `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env` and in the EAS production environment.
+- Forgot password: the login screen links to a form that emails a one-time recovery link
+  (the response never reveals whether the address has an account). Opening the link on the
+  device signs the user into a recovery session where they must choose a new password
+  (minimum 8 characters, entered twice).
 
 ## Income and source-of-funds tracking
 

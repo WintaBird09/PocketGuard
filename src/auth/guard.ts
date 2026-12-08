@@ -15,10 +15,13 @@ export function resolveAuthRedirect({
   profileComplete,
 }: AuthGateInput): string | null {
   const [first, second] = segments;
-  const isCredentialScreen = first === 'login' || first === 'signup';
+  const isCredentialScreen = first === 'login' || first === 'signup' || first === 'forgot-password';
   const isAuthCallback = first === 'auth' && second === 'callback';
+  const isPasswordReset = first === 'auth' && second === 'reset-password';
 
-  if (!signedIn) return isCredentialScreen || isAuthCallback ? null : loginRoute;
+  if (!signedIn) return isCredentialScreen || isAuthCallback || isPasswordReset ? null : loginRoute;
+  // The recovery link signs the user in; they must stay here to choose a new password.
+  if (isPasswordReset) return null;
   if (isCredentialScreen || isAuthCallback) return profileComplete ? homeRoute : onboardingRoute;
   // New accounts must finish personal details before reaching anything else.
   if (!profileComplete && first !== 'onboarding') return onboardingRoute;

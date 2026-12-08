@@ -4,10 +4,10 @@ import { Link } from 'expo-router';
 
 import { useAuth } from '@/src/auth/AuthProvider';
 import { authConfigurationError } from '@/src/auth/client';
+import { minPasswordLength } from '@/src/auth/password';
 import { Banner, Button } from '@/src/ui/controls';
 import { PageLayout } from '@/src/ui/PageLayout';
 
-const minPasswordLength = 8;
 const inputClass =
   'mt-3 min-h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3 text-base text-slate-900 dark:text-slate-100';
 
