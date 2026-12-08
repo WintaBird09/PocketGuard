@@ -6,6 +6,7 @@ import { useAuth } from '@/src/auth/AuthProvider';
 import { authConfigurationError } from '@/src/auth/client';
 import { minPasswordLength } from '@/src/auth/password';
 import { Banner, Button } from '@/src/ui/controls';
+import { useAuthBackground } from '@/src/ui/authBackground';
 import { PageLayout } from '@/src/ui/PageLayout';
 
 const inputClass =
@@ -13,6 +14,7 @@ const inputClass =
 
 export default function SignUpScreen() {
   const { signUpWithPassword } = useAuth();
+  const background = useAuthBackground();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -45,7 +47,11 @@ export default function SignUpScreen() {
   };
 
   return (
-    <PageLayout title="Create account" subtitle="One account keeps your budget backed up">
+    <PageLayout
+      title="Create account"
+      subtitle="One account keeps your budget backed up"
+      backgroundImage={background}
+    >
       {authConfigurationError ? <Banner tone="error">{authConfigurationError}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
       {validationError ? <Banner tone="info">{validationError}</Banner> : null}

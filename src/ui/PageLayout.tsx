@@ -1,6 +1,15 @@
 import { useCurrency } from './CurrencyProvider';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ImageSourcePropType,
+} from 'react-native';
 import { useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,6 +24,8 @@ type PageLayoutProps = {
   smallTitle?: boolean;
   loading?: boolean;
   keyboardAware?: boolean;
+  /** Full-screen decorative image rendered behind the content (e.g. auth screens). */
+  backgroundImage?: ImageSourcePropType;
 };
 
 export function PageLayout({
@@ -26,6 +37,7 @@ export function PageLayout({
   smallTitle = false,
   loading = false,
   keyboardAware = false,
+  backgroundImage,
 }: PageLayoutProps) {
   useCurrency(); // re-render when the currency label changes
   const insets = useSafeAreaInsets();
@@ -36,6 +48,15 @@ export function PageLayout({
 
   const content = (
     <View className="flex-1 bg-slate-50 dark:bg-slate-950">
+      {backgroundImage ? (
+        <Image
+          source={backgroundImage}
+          resizeMode="cover"
+          style={StyleSheet.absoluteFill}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      ) : null}
       <ScrollView
         className="flex-1"
         keyboardShouldPersistTaps="handled"

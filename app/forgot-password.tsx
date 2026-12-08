@@ -5,6 +5,7 @@ import { Link, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/src/auth/AuthProvider';
 import { authConfigurationError } from '@/src/auth/client';
 import { Banner, Button } from '@/src/ui/controls';
+import { useAuthBackground } from '@/src/ui/authBackground';
 import { PageLayout } from '@/src/ui/PageLayout';
 
 const inputClass =
@@ -14,6 +15,7 @@ export default function ForgotPasswordScreen() {
   const params = useLocalSearchParams<{ email?: string | string[] }>();
   const initialEmail = Array.isArray(params.email) ? params.email[0] : params.email;
   const { sendPasswordReset } = useAuth();
+  const background = useAuthBackground();
   const [email, setEmail] = useState(initialEmail ?? '');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -37,7 +39,11 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <PageLayout title="Reset password" subtitle="We will email you a link to choose a new one">
+    <PageLayout
+      title="Reset password"
+      subtitle="We will email you a link to choose a new one"
+      backgroundImage={background}
+    >
       {authConfigurationError ? <Banner tone="error">{authConfigurationError}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
       {sent ? (

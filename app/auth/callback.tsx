@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useAuth } from '@/src/auth/AuthProvider';
+import { useAuthBackground } from '@/src/ui/authBackground';
 import { PageLayout } from '@/src/ui/PageLayout';
 
 export default function AuthCallbackScreen() {
@@ -13,6 +14,7 @@ export default function AuthCallbackScreen() {
   }>();
   const router = useRouter();
   const { exchangeCode } = useAuth();
+  const background = useAuthBackground();
   const [status, setStatus] = useState('Completing sign-in…');
   const [error, setError] = useState<string | null>(null);
   const processedCode = useRef<string | null>(null);
@@ -55,7 +57,11 @@ export default function AuthCallbackScreen() {
     (!code ? 'The sign-in link is missing its authorization code. Request a new link.' : null);
 
   return (
-    <PageLayout title="Sign-in link" subtitle="Completing your Supabase sign-in">
+    <PageLayout
+      title="Sign-in link"
+      subtitle="Completing your Supabase sign-in"
+      backgroundImage={background}
+    >
       <View className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
         <Text
           className={

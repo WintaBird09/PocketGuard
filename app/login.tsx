@@ -5,6 +5,7 @@ import { Link } from 'expo-router';
 import { useAuth } from '@/src/auth/AuthProvider';
 import { authConfigurationError } from '@/src/auth/client';
 import { Banner, Button } from '@/src/ui/controls';
+import { useAuthBackground } from '@/src/ui/authBackground';
 import { PageLayout } from '@/src/ui/PageLayout';
 
 const inputClass =
@@ -12,6 +13,7 @@ const inputClass =
 
 export default function LoginScreen() {
   const { signInWithPassword, sendMagicLink } = useAuth();
+  const background = useAuthBackground();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,7 +37,11 @@ export default function LoginScreen() {
   const disabled = busy || authConfigurationError !== null;
 
   return (
-    <PageLayout title="Sign in" subtitle="Sign in to open Pocket Guard">
+    <PageLayout
+      title="Sign in"
+      subtitle="Sign in to open Pocket Guard"
+      backgroundImage={background}
+    >
       {authConfigurationError ? <Banner tone="error">{authConfigurationError}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
       {message ? <Banner tone="success">{message}</Banner> : null}

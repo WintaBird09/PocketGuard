@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '@/src/auth/AuthProvider';
 import { minPasswordLength } from '@/src/auth/password';
 import { Banner, Button } from '@/src/ui/controls';
+import { useAuthBackground } from '@/src/ui/authBackground';
 import { PageLayout } from '@/src/ui/PageLayout';
 
 const inputClass =
@@ -18,6 +19,7 @@ export default function ResetPasswordScreen() {
   }>();
   const router = useRouter();
   const { session, exchangeCode, updatePassword } = useAuth();
+  const background = useAuthBackground();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -73,7 +75,11 @@ export default function ResetPasswordScreen() {
 
   if (saved) {
     return (
-      <PageLayout title="Password updated" subtitle="You are signed in">
+      <PageLayout
+        title="Password updated"
+        subtitle="You are signed in"
+        backgroundImage={background}
+      >
         <Banner tone="success">
           Your password has been changed. Use it the next time you sign in.
         </Banner>
@@ -84,7 +90,11 @@ export default function ResetPasswordScreen() {
 
   if (!session) {
     return (
-      <PageLayout title="Reset password" subtitle="Verifying your reset link">
+      <PageLayout
+        title="Reset password"
+        subtitle="Verifying your reset link"
+        backgroundImage={background}
+      >
         {blockingError ? <Banner tone="error">{blockingError}</Banner> : null}
         {blockingError ? (
           <Button label="Back to sign in" onPress={() => router.replace('/login')} />
@@ -101,6 +111,7 @@ export default function ResetPasswordScreen() {
     <PageLayout
       title="Choose a new password"
       subtitle={`For ${session.user.email ?? 'your account'}`}
+      backgroundImage={background}
     >
       {error ? <Banner tone="error">{error}</Banner> : null}
       {validationError ? <Banner tone="error">{validationError}</Banner> : null}
