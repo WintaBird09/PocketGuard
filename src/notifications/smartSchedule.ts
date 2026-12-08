@@ -71,7 +71,10 @@ const enqueueReschedule = createDebouncedRescheduler<LoadedState>(
       state.preferences,
     );
   },
-  (error) => console.error('[notifications] Failed to reschedule smart reminders.', error),
+  (error) => {
+    if (!hasActiveDatabase()) return; // expected when the run raced a sign-out
+    console.error('[notifications] Failed to reschedule smart reminders.', error);
+  },
 );
 
 export function scheduleSmartNotificationRefresh(): void {

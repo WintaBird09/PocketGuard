@@ -57,6 +57,9 @@ const reschedule = createNotificationScheduler({
 
 const enqueueReschedule = createDebouncedRescheduler(
   async () => {
+    // A sign-out or account switch can land between the refresh request and this
+    // debounced run; without an active database there is nothing to reschedule.
+    if (!hasActiveDatabase()) return [];
     const db = await openAppDatabase();
     return [
       ...getPersistedBudgetAlerts(db),
@@ -66,8 +69,11 @@ const enqueueReschedule = createDebouncedRescheduler(
       ...getPersistedDailySummaries(db),
     ];
   },
-  reschedule,
-  (error) => console.error('[notifications] Failed to reschedule alerts.', error),
+  async (alerts) => (hasActiveDatabase() ? reschedule(alerts) : []),
+  (error) => {
+    if (!hasActiveDatabase()) return; // expected when the run raced a sign-out
+    console.error('[notifications] Failed to reschedule alerts.', error);
+  },
 );
 
 export function scheduleNotificationRefresh(): void {
