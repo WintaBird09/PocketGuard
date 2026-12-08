@@ -579,6 +579,24 @@ export default function OnboardingScreen() {
   const total = lines.reduce((sum, line) => sum + parseAmount(amountFor(line)), 0);
   const shown = (key: keyof PersonalInfo) => (submitted ? (errors[key] ?? null) : null);
 
+  // Returning users (already set up on another install) exit guided setup here;
+  // their synced plan replaces the empty local one once the device is online.
+  const skipLink = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Skip setup"
+      disabled={busy || loading}
+      onPress={finishSetup}
+      className="mb-4"
+    >
+      <Text className="text-center text-sm text-slate-600 dark:text-slate-300">
+        Already use Pocket Guard?{' '}
+        <Text className="font-bold text-emerald-700 dark:text-emerald-400">Skip setup</Text> — your
+        saved data appears after sync.
+      </Text>
+    </Pressable>
+  );
+
   if (step === 1) {
     return (
       <PageLayout title="Welcome" subtitle="Tell us a little about yourself" loading={loading}>
@@ -663,6 +681,7 @@ export default function OnboardingScreen() {
         loading={loading}
       >
         <StepHeader step={2} />
+        {skipLink}
         {(error ?? dbError ?? incomeData.failure) ? (
           <Banner tone="error">{error ?? dbError ?? incomeData.failure ?? ''}</Banner>
         ) : null}
@@ -842,6 +861,7 @@ export default function OnboardingScreen() {
         loading={loading}
       >
         <StepHeader step={3} />
+        {skipLink}
         {(error ?? dbError ?? savingsData.failure) ? (
           <Banner tone="error">{error ?? dbError ?? savingsData.failure ?? ''}</Banner>
         ) : null}
@@ -950,6 +970,7 @@ export default function OnboardingScreen() {
         loading={loading}
       >
         <StepHeader step={4} />
+        {skipLink}
         {(error ?? dbError ?? budget.failure) ? (
           <Banner tone="error">{error ?? dbError ?? budget.failure ?? ''}</Banner>
         ) : null}
@@ -1140,6 +1161,7 @@ export default function OnboardingScreen() {
         loading={loading}
       >
         <StepHeader step={5} />
+        {skipLink}
         {(error ?? dbError ?? debtData.failure) ? (
           <Banner tone="error">{error ?? dbError ?? debtData.failure ?? ''}</Banner>
         ) : null}
@@ -1298,6 +1320,7 @@ export default function OnboardingScreen() {
         loading={loading}
       >
         <StepHeader step={6} />
+        {skipLink}
         {(error ?? dbError ?? loanData.failure) ? (
           <Banner tone="error">{error ?? dbError ?? loanData.failure ?? ''}</Banner>
         ) : null}
