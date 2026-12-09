@@ -14,7 +14,7 @@ import {
 } from '@/src/auth/personalInfo';
 import {
   beginOnboarding,
-  completeOnboardingWithoutPlan,
+  finishOnboarding,
   loadSeedPlan,
   needsOnboarding,
 } from '@/src/data/bootstrap';
@@ -37,7 +37,7 @@ import {
   type LineKind,
   type PlanLine,
 } from '@/src/data/plan';
-import { inTransaction } from '@/src/data/household';
+import { getActiveHouseholdId, inTransaction } from '@/src/data/household';
 import { buildLoanInput, emptyLoanForm, type LoanFormFields } from '@/src/data/loanForm';
 import { createLoan, listPersonSummaries } from '@/src/data/loans';
 import { effectiveNow, localDateString, monthKeyForDate } from '@/src/domain/dates';
@@ -214,6 +214,7 @@ export default function OnboardingScreen() {
     setError(null);
     try {
       await updateProfileMetadata(personalInfoToMetadata(info));
+      const householdId = db ? getActiveHouseholdId(db) : '';
       // An account that already holds a plan has nothing left to set up.
       if (db && householdId && !needsOnboarding(db, householdId)) {
         router.replace('/(tabs)');
@@ -229,9 +230,10 @@ export default function OnboardingScreen() {
   };
 
   const addStream = () => {
-    if (!db || !householdId) return;
+    if (!db) return;
     setError(null);
     try {
+      const householdId = getActiveHouseholdId(db);
       let recurring: { amount: number; day: number; startMonth: string } | undefined;
       if (recurringEnabled) {
         const amount = parseAmount(recurringAmount);
@@ -334,9 +336,10 @@ export default function OnboardingScreen() {
   })();
 
   const addGoal = () => {
-    if (!db || !householdId) return;
+    if (!db) return;
     setError(null);
     try {
+      const householdId = getActiveHouseholdId(db);
       addSavingsGoal(
         db,
         householdId,
@@ -367,9 +370,10 @@ export default function OnboardingScreen() {
   };
 
   const addLine = (name: string, kind: LineKind = 'running') => {
-    if (!db || !householdId) return;
+    if (!db) return;
     setError(null);
     try {
+      const householdId = getActiveHouseholdId(db);
       addBudgetLine(db, householdId, { name, kind });
       setNewLine('');
       setRevision((current) => current + 1);
@@ -388,6 +392,7 @@ export default function OnboardingScreen() {
     setBusy(true);
     setError(null);
     try {
+      const householdId = getActiveHouseholdId(db);
       loadSeedPlan(db as Parameters<typeof loadSeedPlan>[0], householdId, streamId, false);
       for (const line of getMonthPlan(db, householdId, month).lines) {
         if (!line.incomeStreamId) {
@@ -408,6 +413,7 @@ export default function OnboardingScreen() {
     setBusy(true);
     setError(null);
     try {
+      const householdId = getActiveHouseholdId(db);
       const allocations = lines.map((line) => ({
         line,
         amount: parseAmount(amountFor(line)),
@@ -441,51 +447,57 @@ export default function OnboardingScreen() {
   };
 
   const addOnboardingDebt = () => {
-    if (!db || !householdId) return;
+    if (!db) return false;
     setError(null);
+    let householdId: string;
+    try {
+      householdId = getActiveHouseholdId(db);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to open your household.');
+      return false;
+    }
     const creditor = debtCreditor.trim();
     const amount = parseAmount(debtAmount);
     const repayment = debtRepayment.trim() ? parseAmount(debtRepayment) : 0;
     if (!creditor) {
       setError('Enter the creditor or person you owe.');
-      return;
+      return false;
     }
     if (!Number.isSafeInteger(amount) || amount <= 0) {
       setError(`Enter a positive whole amount owed in ${getCurrencyCode()}.`);
-      return;
+      return false;
     }
     if (debtRepayment.trim() && (!Number.isSafeInteger(repayment) || repayment < 0)) {
       setError(`Enter a whole monthly repayment in ${getCurrencyCode()}, or leave it blank.`);
-      return;
+      return false;
     }
     const streamId = debtIncomeStreamId || debtData.streams[0]?.id || '';
     if (repayment > 0 && !debtData.streams.some((stream) => stream.id === streamId)) {
       setError('Choose an income source to fund the monthly repayment.');
-      return;
-    }
-
-    const lineName = `Debt repayment - ${creditor}`;
-    const planLines = repayment > 0 ? getMonthPlan(db, householdId, month).lines : [];
-    const linkedLineId = repayment > 0 ? findDebtLineId(db, householdId, creditor) : null;
-    const existingLine =
-      planLines.find((line) => line.id === linkedLineId) ??
-      planLines.find((line) => line.name.toLowerCase() === lineName.toLowerCase());
-    if (existingLine && existingLine.kind !== 'debt') {
-      setError(`A non-debt budget line already uses the name “${lineName}”.`);
-      return;
-    }
-    if (
-      existingLine &&
-      existingLine.planned > 0 &&
-      existingLine.incomeStreamId &&
-      existingLine.incomeStreamId !== streamId
-    ) {
-      setError('This creditor already has a repayment line funded by another income source.');
-      return;
+      return false;
     }
 
     setBusy(true);
     try {
+      const lineName = `Debt repayment - ${creditor}`;
+      const planLines = repayment > 0 ? getMonthPlan(db, householdId, month).lines : [];
+      const linkedLineId = repayment > 0 ? findDebtLineId(db, householdId, creditor) : null;
+      const existingLine =
+        planLines.find((line) => line.id === linkedLineId) ??
+        planLines.find((line) => line.name.toLowerCase() === lineName.toLowerCase());
+      if (existingLine && existingLine.kind !== 'debt') {
+        setError(`A non-debt budget line already uses the name “${lineName}”.`);
+        return false;
+      }
+      if (
+        existingLine &&
+        existingLine.planned > 0 &&
+        existingLine.incomeStreamId &&
+        existingLine.incomeStreamId !== streamId
+      ) {
+        setError('This creditor already has a repayment line funded by another income source.');
+        return false;
+      }
       inTransaction(db, () => {
         addDebt(db, householdId, {
           creditor,
@@ -519,8 +531,10 @@ export default function OnboardingScreen() {
       setDebtRepayment('');
       setDebtIncomeStreamId('');
       setRevision((current) => current + 1);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to add this debt.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -530,16 +544,19 @@ export default function OnboardingScreen() {
     setLoanForm((current) => ({ ...current, ...changes }));
 
   const addOnboardingLoan = () => {
-    if (!db || !householdId) return;
+    if (!db) return false;
     setBusy(true);
     setError(null);
     try {
+      const householdId = getActiveHouseholdId(db);
       createLoan(db, householdId, buildLoanInput(loanForm));
       setLoanForm(emptyLoanForm(localDateString(effectiveNow())));
       setRevision((current) => current + 1);
       scheduleNotificationRefresh();
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to add this loan.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -560,13 +577,19 @@ export default function OnboardingScreen() {
   };
 
   const finishSetup = () => {
-    if (!db || !householdId) return;
+    if (!db) return;
+    const emptyLoan = emptyLoanForm(localDateString(effectiveNow()));
+    const hasLoanDraft = (Object.keys(loanForm) as (keyof LoanFormFields)[]).some(
+      (key) => loanForm[key] !== emptyLoan[key],
+    );
     setBusy(true);
     setError(null);
     try {
-      completeOnboardingWithoutPlan(
-        db as Parameters<typeof completeOnboardingWithoutPlan>[0],
+      const householdId = getActiveHouseholdId(db);
+      finishOnboarding(
+        db,
         householdId,
+        step === 6 && hasLoanDraft ? buildLoanInput(loanForm) : undefined,
       );
       scheduleNotificationRefresh();
       router.replace('/(tabs)');
@@ -599,7 +622,12 @@ export default function OnboardingScreen() {
 
   if (step === 1) {
     return (
-      <PageLayout title="Welcome" subtitle="Tell us a little about yourself" loading={loading}>
+      <PageLayout
+        title="Welcome"
+        subtitle="Tell us a little about yourself"
+        loading={loading}
+        keyboardAware
+      >
         <StepHeader step={1} />
         {(error ?? dbError) ? <Banner tone="error">{error ?? dbError ?? ''}</Banner> : null}
         <View className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5">
@@ -679,6 +707,7 @@ export default function OnboardingScreen() {
         title="Income streams"
         subtitle="Add the sources that fund your day-to-day spending"
         loading={loading}
+        keyboardAware
       >
         <StepHeader step={2} />
         {skipLink}
@@ -859,6 +888,7 @@ export default function OnboardingScreen() {
         title="Savings goals"
         subtitle="Choose what you are saving toward. You can record contributions later."
         loading={loading}
+        keyboardAware
       >
         <StepHeader step={3} />
         {skipLink}
@@ -968,6 +998,7 @@ export default function OnboardingScreen() {
         title="Your budget"
         subtitle={`Set how much to spend on each line in ${monthLabel(month)}`}
         loading={loading}
+        keyboardAware
       >
         <StepHeader step={4} />
         {skipLink}
@@ -1159,6 +1190,7 @@ export default function OnboardingScreen() {
         title="Debts"
         subtitle="Record what you owe. You can decide on a monthly repayment later."
         loading={loading}
+        keyboardAware
       >
         <StepHeader step={5} />
         {skipLink}
@@ -1303,7 +1335,19 @@ export default function OnboardingScreen() {
           </View>
         ) : null}
 
-        <Button label="Continue to loans" disabled={busy || loading} onPress={() => setStep(6)} />
+        {error ? <Banner tone="error">{error}</Banner> : null}
+        <Button
+          label="Continue to loans"
+          disabled={busy || loading}
+          onPress={() => {
+            const hasDraft = [debtCreditor, debtAmount, debtDeadline, debtRepayment].some(
+              (value) => value.trim().length > 0,
+            );
+            if (hasDraft && !addOnboardingDebt()) return;
+            setError(null);
+            setStep(6);
+          }}
+        />
         <Text className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">
           You can add or update debts and repayment plans later from Debts and Budget.
         </Text>
@@ -1318,6 +1362,7 @@ export default function OnboardingScreen() {
         title="Loans"
         subtitle="Record money you have lent to someone. You can add more later."
         loading={loading}
+        keyboardAware
       >
         <StepHeader step={6} />
         {skipLink}
@@ -1336,7 +1381,8 @@ export default function OnboardingScreen() {
               </Text>
               <Text className="mt-1 text-xs leading-4 text-emerald-900 dark:text-emerald-200">
                 This is money owed to you, not an expense or a debt you owe. If you have not lent
-                money, you can finish setup without adding a loan.
+                money, you can finish setup without adding a loan. Loans are saved on this device
+                and are not backed up to your account yet.
               </Text>
             </View>
           </View>
@@ -1485,6 +1531,7 @@ export default function OnboardingScreen() {
           </View>
         ) : null}
 
+        {error ? <Banner tone="error">{error}</Banner> : null}
         <Button
           label={busy ? 'Saving…' : 'Finish setup'}
           disabled={busy || loading}

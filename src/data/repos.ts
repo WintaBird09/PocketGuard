@@ -24,7 +24,7 @@ type BudgetLineDraft = {
 
 type SettingsValue = string | number | boolean | null;
 
-export type TransactionDirection = 'expense' | 'income' | 'transfer';
+export type TransactionDirection = 'expense' | 'income' | 'transfer' | 'savings';
 
 const makeId = () => {
   if (
@@ -195,6 +195,7 @@ export const transactions = {
       amount: number;
       direction: TransactionDirection;
       line_id?: string | null;
+      savings_goal_id?: string | null;
       debt_id?: string | null;
       income_stream_id?: string | null;
       recurring_income_month?: string | null;
@@ -212,7 +213,7 @@ export const transactions = {
       const status = draft.status ?? 'confirmed';
       const recurringIncomeMonth = draft.recurring_income_month ?? null;
       let incomeStreamId = draft.income_stream_id ?? null;
-      if (draft.income_stream_id === undefined && draft.direction === 'expense' && draft.line_id) {
+      if (draft.income_stream_id === undefined && (draft.direction === 'expense' || draft.direction === 'savings') && draft.line_id) {
         const allocation = prepareStatement(
           db,
           `SELECT income_stream_id FROM allocations
@@ -266,6 +267,7 @@ export const transactions = {
           amount,
           direction,
           line_id,
+          savings_goal_id,
           debt_id,
           income_stream_id,
           recurring_income_month,
@@ -278,7 +280,7 @@ export const transactions = {
           updated_at,
           deleted_at,
           device_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL);`,
       ).run(
         id,
         householdId,
@@ -286,6 +288,7 @@ export const transactions = {
         draft.amount,
         draft.direction,
         draft.line_id ?? null,
+        draft.savings_goal_id ?? null,
         draft.debt_id ?? null,
         incomeStreamId,
         recurringIncomeMonth,
@@ -307,6 +310,7 @@ export const transactions = {
         amount: draft.amount,
         direction: draft.direction,
         line_id: draft.line_id ?? null,
+        savings_goal_id: draft.savings_goal_id ?? null,
         debt_id: draft.debt_id ?? null,
         income_stream_id: incomeStreamId,
         recurring_income_month: recurringIncomeMonth,

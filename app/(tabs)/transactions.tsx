@@ -134,6 +134,7 @@ export default function TransactionsScreen() {
     return {
       spent: items.filter((i) => i.direction === 'expense').reduce((n, i) => n + i.amount, 0),
       income: items.filter((i) => i.direction === 'income').reduce((n, i) => n + i.amount, 0),
+      savings: items.filter((i) => i.direction === 'savings').reduce((n, i) => n + i.amount, 0),
       count: items.length,
     };
   }, [loaded.data]);
@@ -322,34 +323,36 @@ export default function TransactionsScreen() {
       <Text className="mb-2 text-xs font-bold uppercase text-slate-500 dark:text-slate-400">
         Overview
       </Text>
-      <View className="mb-5 flex-row gap-3">
-        <View className="flex-1 rounded-2xl bg-red-50 dark:bg-red-900/30 p-3">
-          <Text className="text-xs font-semibold text-red-700 dark:text-red-400">Spent</Text>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            className="mt-1 text-base font-extrabold text-red-800 dark:text-red-300"
-          >
-            {formatXAF(totals.spent)}
-          </Text>
+      <View className="mb-5 gap-3">
+        <View className="flex-row gap-3">
+          <View className="min-w-0 flex-1 rounded-2xl bg-red-50 p-3 dark:bg-red-900/30">
+            <Text className="text-xs font-semibold text-red-700 dark:text-red-400">Spent</Text>
+            <Text className="mt-1 text-base font-extrabold text-red-800 dark:text-red-300">
+              {formatXAF(totals.spent)}
+            </Text>
+          </View>
+          <View className="min-w-0 flex-1 rounded-2xl bg-teal-50 p-3 dark:bg-teal-900/30">
+            <Text className="text-xs font-semibold text-teal-700 dark:text-teal-400">Savings</Text>
+            <Text className="mt-1 text-base font-extrabold text-teal-800 dark:text-teal-300">
+              {formatXAF(totals.savings)}
+            </Text>
+          </View>
         </View>
-        <View className="flex-1 rounded-2xl bg-emerald-50 dark:bg-emerald-900/30 p-3">
-          <Text className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-            Income
-          </Text>
-          <Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            className="mt-1 text-base font-extrabold text-emerald-800 dark:text-emerald-300"
-          >
-            {formatXAF(totals.income)}
-          </Text>
-        </View>
-        <View className="flex-1 rounded-2xl bg-slate-100 dark:bg-slate-800 p-3">
-          <Text className="text-xs font-semibold text-slate-600 dark:text-slate-300">Entries</Text>
-          <Text className="mt-1 text-base font-extrabold text-slate-900 dark:text-slate-100">
-            {totals.count}
-          </Text>
+        <View className="flex-row gap-3">
+          <View className="min-w-0 flex-1 rounded-2xl bg-emerald-50 p-3 dark:bg-emerald-900/30">
+            <Text className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              Income
+            </Text>
+            <Text className="mt-1 text-base font-extrabold text-emerald-800 dark:text-emerald-300">
+              {formatXAF(totals.income)}
+            </Text>
+          </View>
+          <View className="min-w-0 flex-1 rounded-2xl bg-slate-100 p-3 dark:bg-slate-800">
+            <Text className="text-xs font-semibold text-slate-600 dark:text-slate-300">Entries</Text>
+            <Text className="mt-1 text-base font-extrabold text-slate-900 dark:text-slate-100">
+              {totals.count}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -410,6 +413,7 @@ export default function TransactionsScreen() {
             const editing = editingId === item.id;
             const isTransfer = item.direction === 'transfer';
             const isExpense = item.direction === 'expense';
+            const isSavings = item.direction === 'savings';
             const color = isExpense ? '#b91c1c' : isTransfer ? '#475569' : '#047857';
             return (
               <View
@@ -456,10 +460,10 @@ export default function TransactionsScreen() {
                         numberOfLines={2}
                         className="flex-1 text-base font-bold text-slate-900 dark:text-slate-100"
                       >
-                        {item.note || item.lineName || (isTransfer ? 'Transfer' : 'Income')}
+                        {item.note || item.lineName || (isTransfer ? 'Transfer' : isSavings ? 'Savings' : 'Income')}
                       </Text>
                       <Text className="text-base font-extrabold" style={{ color }}>
-                        {isExpense ? '-' : isTransfer ? '' : '+'}
+                        {isExpense || isSavings ? '-' : isTransfer ? '' : '+'}
                         {formatXAF(item.amount)}
                       </Text>
                     </View>
@@ -468,7 +472,9 @@ export default function TransactionsScreen() {
                         numberOfLines={1}
                         className="flex-1 text-sm text-slate-600 dark:text-slate-300"
                       >
-                        {isTransfer
+                        {isSavings
+                          ? `Savings · ${item.lineName ?? 'Goal'}`
+                          : isTransfer
                           ? 'Transfer · not counted as spending'
                           : `${item.lineName ?? (item.direction === 'income' ? 'Income' : 'No category')} · ${item.overrideReason ? 'Override' : item.source}`}
                       </Text>

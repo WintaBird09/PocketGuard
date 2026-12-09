@@ -3,6 +3,7 @@ import { dayOfMonth, daysInMonth, monthKeyForDate } from '../domain/dates';
 
 import type { DatabaseLike } from './db';
 import { transactions, type TransactionDirection } from './repos';
+import { getSavingsPlanner } from './savings';
 import { getCurrencyCode } from '../domain/currency';
 
 type TransactionEntryDatabase = DatabaseLike & {
@@ -40,6 +41,7 @@ export type ExpenseDraft = {
   occurredOn: string;
   source?: 'manual' | 'voice' | 'MANUAL' | 'VOICE';
   rawText?: string | null;
+  savingsGoalId?: string;
 };
 
 function requireDatabase(db: DatabaseLike): TransactionEntryDatabase {
@@ -112,7 +114,7 @@ export function getExpenseReview(
   const spentRow = database
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS spent FROM transactions
-       WHERE household_id = ? AND line_id = ? AND direction = 'expense'
+       WHERE household_id = ? AND line_id = ? AND direction IN ('expense', 'savings')
          AND substr(occurred_at, 1, 7) = ? AND deleted_at IS NULL AND status = 'confirmed';`,
     )
     .get(householdId, draft.lineId, month);
@@ -147,6 +149,17 @@ export type ExpenseSubmission =
 
 export type ExpenseOverride = { reason: string; authenticated: boolean };
 
+export function validateSavingsGoal(
+  db: DatabaseLike, householdId: string, goalId: string, lineId: string, month: string,
+): void {
+  const line = listExpenseLines(db, householdId, month).find((item) => item.id === lineId);
+  const goal = getSavingsPlanner(db, householdId, Number(month.slice(0, 4)), month)
+    .goals.find((item) => item.id === goalId);
+  if (!goal || goal.lineIds.length !== 1 || goal.lineIds[0] !== lineId || line?.kind !== 'savings') {
+    throw new Error('Choose a savings goal with a unique active savings category.');
+  }
+}
+
 // A hard-cap overspend is saved only with a typed reason and a passed biometric/PIN check (FR-16).
 export function submitExpense(
   db: DatabaseLike,
@@ -156,6 +169,12 @@ export function submitExpense(
   override?: ExpenseOverride,
 ): ExpenseSubmission {
   const review = getExpenseReview(db, householdId, draft);
+  const line = listExpenseLines(db, householdId, review.month).find((item) => item.id === draft.lineId);
+  if (draft.savingsGoalId) {
+    validateSavingsGoal(db, householdId, draft.savingsGoalId, draft.lineId, review.month);
+  } else if (line?.kind === 'savings') {
+    throw new Error('Choose Savings and select a goal for this payment.');
+  }
   let overrideReason: string | null = null;
   if (review.result.status === 'BLOCKED') {
     const reason = override?.reason.trim() ?? '';
@@ -178,8 +197,9 @@ export function submitExpense(
   const transaction = transactions.add(db, householdId, {
     occurred_at: occurredAt,
     amount: draft.amount,
-    direction: 'expense' satisfies TransactionDirection,
+    direction: (draft.savingsGoalId ? 'savings' : 'expense') satisfies TransactionDirection,
     line_id: draft.lineId,
+    savings_goal_id: draft.savingsGoalId ?? null,
     income_stream_id: draft.incomeStreamId,
     note: draft.note.trim() || null,
     source: draft.source ?? 'manual',

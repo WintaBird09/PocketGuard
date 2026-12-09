@@ -20,7 +20,7 @@ export function balancesAfterEachExpense(
   const result = new Map<string, LineBalance>();
   for (let index = itemsNewestFirst.length - 1; index >= 0; index -= 1) {
     const item = itemsNewestFirst[index]!;
-    if (item.direction !== 'expense' || !item.lineId) continue;
+    if ((item.direction !== 'expense' && item.direction !== 'savings') || !item.lineId) continue;
     const budget = planned.get(item.lineId) ?? 0;
     const spent = (running.get(item.lineId) ?? 0) + item.amount;
     running.set(item.lineId, spent);

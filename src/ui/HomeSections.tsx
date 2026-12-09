@@ -84,9 +84,11 @@ export function HomeBudgetPreview({
   onOpen: () => void;
 }) {
   const lines = dashboard.lines.filter((line) => line.kind !== 'savings').slice(0, 3);
+  const spendingPlanned = dashboard.lines.filter((line) => line.kind !== 'savings')
+    .reduce((sum, line) => sum + line.planned, 0);
   const progress =
-    dashboard.totalPlanned > 0
-      ? Math.min(100, Math.round((dashboard.summary.spent / dashboard.totalPlanned) * 100))
+    spendingPlanned > 0
+      ? Math.min(100, Math.round((dashboard.summary.spent / spendingPlanned) * 100))
       : 0;
 
   return (
@@ -94,7 +96,7 @@ export function HomeBudgetPreview({
       <SectionHeading title="Budget" action="See all" onPress={onOpen} />
       <View className="mb-3 flex-row items-center justify-between">
         <Text className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-          {formatXAF(dashboard.summary.spent)} of {formatXAF(dashboard.totalPlanned)}
+          {formatXAF(dashboard.summary.spent)} of {formatXAF(spendingPlanned)}
         </Text>
         <Text className="text-xs font-semibold text-slate-500 dark:text-slate-400">
           {progress}% used
@@ -218,7 +220,9 @@ export function HomeRecentPreview({
               item.incomeStreamName ||
               (item.direction === 'transfer' ? 'Transfer' : 'Transaction');
             const detail =
-              item.direction === 'expense'
+              item.direction === 'savings'
+                ? `Savings · ${item.lineName ?? 'Goal'}`
+                : item.direction === 'expense'
                 ? [item.lineName, item.incomeStreamName ? `from ${item.incomeStreamName}` : null]
                     .filter(Boolean)
                     .join(' · ')

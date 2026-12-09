@@ -8,7 +8,7 @@ export type ActivityItem = {
   id: string;
   occurredAt: string;
   amount: number;
-  direction: 'expense' | 'income' | 'transfer';
+  direction: 'expense' | 'income' | 'transfer' | 'savings';
   lineId: string | null;
   lineName: string | null;
   incomeStreamId: string | null;
@@ -25,7 +25,9 @@ export type ActivityFilter = {
   overridesOnly?: boolean;
 };
 
-const activitySelect = `SELECT t.id, t.occurred_at, t.amount, t.direction, t.line_id, t.debt_id,
+const activitySelect = `SELECT t.id, t.occurred_at, t.amount,
+    CASE WHEN t.direction = 'expense' AND bl.kind = 'savings' THEN 'savings' ELSE t.direction END AS direction,
+    t.line_id, t.debt_id,
     t.income_stream_id, t.note, t.source, t.override_reason, bl.name AS line_name,
     ins.name AS income_stream_name
   FROM transactions t
@@ -154,7 +156,7 @@ export function updateTransaction(
     if (edit.lineId !== undefined && existing.direction === 'expense') {
       if (!edit.lineId) throw new Error('Choose a budget line.');
       const line = prepare(
-        'SELECT id FROM budget_lines WHERE id = ? AND household_id = ? AND deleted_at IS NULL;',
+        "SELECT id FROM budget_lines WHERE id = ? AND household_id = ? AND deleted_at IS NULL AND kind != 'savings';",
       ).get(edit.lineId, householdId);
       if (!line) throw new Error('Choose an active budget line.');
       lineId = edit.lineId;

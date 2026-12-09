@@ -99,8 +99,8 @@ function StatCard({
 
 function PeriodSummary({ snapshot }: { snapshot: InsightsSnapshot }) {
   const current = snapshot.current;
-  const net = current.income - current.expenses;
-  const previousNet = snapshot.previous.income - snapshot.previous.expenses;
+  const net = current.income - current.expenses - current.saved;
+  const previousNet = snapshot.previous.income - snapshot.previous.expenses - snapshot.previous.saved;
   const completedCustomRange =
     snapshot.period === 'custom' && snapshot.range.end < localDateString(effectiveNow());
   const budgetRatio =

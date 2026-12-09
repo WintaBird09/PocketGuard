@@ -1,16 +1,18 @@
 import { useCurrency } from './CurrencyProvider';
-import type { ReactNode } from 'react';
+import { useCallback, useRef, type ComponentRef, type ReactNode } from 'react';
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type ImageSourcePropType,
 } from 'react-native';
-import { useSegments } from 'expo-router';
+import { useFocusEffect, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SyncIndicator } from '@/src/sync/SyncIndicator';
@@ -42,9 +44,21 @@ export function PageLayout({
   useCurrency(); // re-render when the currency label changes
   const insets = useSafeAreaInsets();
   const segments = useSegments();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const padding = compact ? 16 : 20;
   // The tab bar already reserves the bottom inset, so only stack screens add it.
   const underTabs = segments[0] === '(tabs)';
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!keyboardAware) return;
+      const subscription = Keyboard.addListener('keyboardDidShow', () => {
+        const input = TextInput.State.currentlyFocusedInput();
+        if (input) scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input, 24, true);
+      });
+      return () => subscription.remove();
+    }, [keyboardAware]),
+  );
 
   const content = (
     <View className="flex-1 bg-slate-50 dark:bg-slate-950">
@@ -58,6 +72,7 @@ export function PageLayout({
         />
       ) : null}
       <ScrollView
+        ref={scrollRef}
         className="flex-1"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -104,10 +119,7 @@ export function PageLayout({
   if (!keyboardAware) return content;
 
   return (
-    <KeyboardAvoidingView
-      className="flex-1"
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+    <KeyboardAvoidingView className="flex-1" behavior="padding">
       {content}
     </KeyboardAvoidingView>
   );

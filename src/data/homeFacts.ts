@@ -42,9 +42,11 @@ export function getFinanceFacts(
     const bound = db.prepare!.bind(db) as unknown as (sql: string) => Prepared;
     try {
       expenses = bound(
-        `SELECT id, amount, occurred_at, line_id, note FROM transactions
-          WHERE household_id = ? AND substr(occurred_at, 1, 7) = ? AND direction = 'expense'
-            AND deleted_at IS NULL AND status = 'confirmed' ORDER BY occurred_at;`,
+        `SELECT t.id, t.amount, t.occurred_at, t.line_id, t.note FROM transactions t
+          LEFT JOIN budget_lines bl ON bl.id = t.line_id AND bl.household_id = t.household_id
+          WHERE t.household_id = ? AND substr(t.occurred_at, 1, 7) = ? AND t.direction = 'expense'
+            AND (bl.kind IS NULL OR bl.kind != 'savings')
+            AND t.deleted_at IS NULL AND t.status = 'confirmed' ORDER BY t.occurred_at;`,
       )
         .all(householdId, month)
         .map((row) => ({
@@ -56,10 +58,12 @@ export function getFinanceFacts(
         }));
       const earlier = monthsBack(month, 3);
       const totals = bound(
-        `SELECT substr(occurred_at, 1, 7) AS month, SUM(amount) AS total FROM transactions
-          WHERE household_id = ? AND direction = 'expense' AND deleted_at IS NULL
-            AND status = 'confirmed' AND substr(occurred_at, 1, 7) IN (?, ?, ?)
-          GROUP BY substr(occurred_at, 1, 7);`,
+        `SELECT substr(t.occurred_at, 1, 7) AS month, SUM(t.amount) AS total FROM transactions t
+          LEFT JOIN budget_lines bl ON bl.id = t.line_id AND bl.household_id = t.household_id
+          WHERE t.household_id = ? AND t.direction = 'expense' AND t.deleted_at IS NULL
+            AND (bl.kind IS NULL OR bl.kind != 'savings')
+            AND t.status = 'confirmed' AND substr(t.occurred_at, 1, 7) IN (?, ?, ?)
+          GROUP BY substr(t.occurred_at, 1, 7);`,
       ).all(householdId, ...earlier);
       if (totals.length > 0) {
         avgMonthlyExpense = Math.round(

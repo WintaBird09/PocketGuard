@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createSyncEngine, syncStatusLabel } from './engine';
 
-type PushResult = { error: string | null; retryAt: string | null };
+type PushResult = { sent: number; remaining: number; error: string | null; retryAt: string | null };
 
 function setup(overrides: { pending?: number } = {}) {
   let pending = overrides.pending ?? 0;
   const push = vi.fn<() => Promise<PushResult>>(async () => {
     pending = 0;
-    return { error: null, retryAt: null };
+    return { sent: 1, remaining: 0, error: null, retryAt: null };
   });
   const pull = vi.fn<() => Promise<{ error: string | null }>>(async () => ({ error: null }));
   const engine = createSyncEngine({
@@ -90,7 +90,7 @@ describe('sync engine triggers', () => {
     push.mockImplementationOnce(
       () =>
         new Promise<PushResult>((resolve) => {
-          release = () => resolve({ error: null, retryAt: null });
+          release = () => resolve({ sent: 0, remaining: 0, error: null, retryAt: null });
         }),
     );
     engine.setEnabled(true);
@@ -105,13 +105,37 @@ describe('sync engine triggers', () => {
     expect(push).toHaveBeenCalledTimes(2);
     expect(engine.getSnapshot().status).toBe('synced');
   });
+
+  it('waits for an in-flight sync and prevents further syncs while paused', async () => {
+    const { engine, push } = setup();
+    let release: () => void = () => {};
+    push.mockImplementationOnce(
+      () =>
+        new Promise<PushResult>((resolve) => {
+          release = () => resolve({ sent: 0, remaining: 0, error: null, retryAt: null });
+        }),
+    );
+    engine.setEnabled(true);
+    let paused = false;
+    const pause = engine.pause().then(() => {
+      paused = true;
+    });
+    await Promise.resolve();
+    expect(paused).toBe(false);
+    engine.requestSync();
+    release();
+    await pause;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(paused).toBe(true);
+  });
 });
 
 describe('sync engine failures and retry', () => {
   it('reports a push error, keeps the pending count, and retries at the backoff time', async () => {
     const { engine, push, setPending } = setup({ pending: 2 });
     const retryAt = new Date(Date.now() + 8000).toISOString();
-    push.mockImplementationOnce(async () => ({ error: 'boom', retryAt }));
+    push.mockImplementationOnce(async () => ({ sent: 0, remaining: 2, error: 'boom', retryAt }));
     engine.setEnabled(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(engine.getSnapshot()).toMatchObject({ status: 'error', error: 'boom', pending: 2 });
@@ -127,7 +151,12 @@ describe('sync engine failures and retry', () => {
 
   it('keeps the error visible when more writes arrive, then clears it on success', async () => {
     const { engine, push } = setup({ pending: 1 });
-    push.mockImplementationOnce(async () => ({ error: 'down', retryAt: null }));
+    push.mockImplementationOnce(async () => ({
+      sent: 0,
+      remaining: 1,
+      error: 'down',
+      retryAt: null,
+    }));
     engine.setEnabled(true);
     await vi.advanceTimersByTimeAsync(0);
     engine.requestSync();
@@ -165,7 +194,7 @@ describe('sync engine failures and retry', () => {
     const retryAt = new Date(Date.now() + 5000).toISOString();
     push.mockImplementationOnce(async () => {
       setPending(1);
-      return { error: null, retryAt };
+      return { sent: 0, remaining: 1, error: null, retryAt };
     });
     engine.setEnabled(true);
     await vi.advanceTimersByTimeAsync(0);

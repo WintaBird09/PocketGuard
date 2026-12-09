@@ -15,7 +15,7 @@ import { getSavingsPlanner } from './savings';
 
 type TransactionRow = {
   amount: number;
-  direction: 'expense' | 'income' | 'transfer';
+  direction: 'expense' | 'income' | 'transfer' | 'savings';
   line_id: string | null;
   line_name: string | null;
   line_kind: string | null;
@@ -88,10 +88,10 @@ function aggregateRange(
       const sourceName = transaction.source_name ?? 'Unassigned income';
       sources.set(sourceName, (sources.get(sourceName) ?? 0) + amount);
       transactionCount += 1;
-    } else if (transaction.direction === 'expense') {
-      expenses += amount;
+    } else if (transaction.direction === 'expense' || transaction.direction === 'savings') {
+      if (transaction.direction === 'savings' || transaction.line_kind === 'savings') saved += amount;
+      else expenses += amount;
       transactionCount += 1;
-      if (transaction.line_kind === 'savings') saved += amount;
       if (!transaction.line_id) uncategorizedCount += 1;
       else {
         const key = transaction.line_id;

@@ -117,16 +117,22 @@ export function createDebouncedRescheduler<T>(
   reschedule: (alerts: readonly T[]) => Promise<string[]>,
   onError: (error: unknown) => void,
   delayMs = 500,
-): () => void {
+): (() => void) & { cancelAndWait: () => Promise<void> } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
   let running = false;
+  let runningTask: Promise<void> | null = null;
 
   const schedule = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = undefined;
-      void run();
+      if (running) return;
+      const task = run();
+      runningTask = task;
+      void task.finally(() => {
+        if (runningTask === task) runningTask = null;
+      });
     }, delayMs);
   };
 
@@ -146,8 +152,18 @@ export function createDebouncedRescheduler<T>(
     }
   };
 
-  return () => {
+  const enqueue = () => {
     dirty = true;
     schedule();
   };
+  enqueue.cancelAndWait = async () => {
+    dirty = false;
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    if (runningTask) await runningTask;
+    dirty = false;
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+  };
+  return enqueue;
 }

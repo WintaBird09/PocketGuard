@@ -4,6 +4,7 @@ import { dayOfMonth, daysInMonth, effectiveNow, monthKeyForDate } from '../domai
 import { buildAlerts, type Alert } from '../domain/alerts';
 import { settings } from '../data/repos';
 import { getCurrencyCode } from '../domain/currency';
+import { getSavingsPlanner } from '../data/savings';
 
 const thresholdStatePrefix = 'notifications.threshold-alerts.';
 export const defaultPaceAlertMargin = 20;
@@ -202,21 +203,18 @@ export function getPersistedSavingsAndDebtReminders(
   if (!db.prepare) throw new Error('Database does not support prepared queries.');
   const today = localDateKey(now);
   const savingsReminderDays = getPersistedSavingsReminderDays(db, householdId);
-  const commitments = db
-    .prepare(
-      `SELECT sc.id, sc.month, sc.planned_amount, sc.saved_at, sg.name AS goal_name
-       FROM savings_commitments sc
-       JOIN savings_goals sg ON sg.id = sc.goal_id AND sg.household_id = sc.household_id
-         AND sg.deleted_at IS NULL
-       WHERE sc.household_id = ? AND sc.deleted_at IS NULL AND sc.saved_at IS NULL;`,
-    )
-    .all(householdId) as {
-    id: string;
-    month: string;
-    planned_amount: number;
-    saved_at: string | null;
-    goal_name: string;
-  }[];
+  const month = monthKeyForDate(now, 'Africa/Douala');
+  const planner = getSavingsPlanner(db, householdId, Number(month.slice(0, 4)), month);
+  const commitments = planner.goals.flatMap((goal) =>
+    goal.months
+      .filter((entry) => entry.planned > entry.saved)
+      .map((entry) => ({
+        id: goal.commitments.find((commitment) => commitment.month === entry.month)?.id ?? '',
+        month: entry.month,
+        planned_amount: entry.planned - entry.saved,
+        goal_name: goal.name,
+      })),
+  );
   const debtRows = db
     .prepare(
       `SELECT d.id, d.creditor, d.original_amount, d.deadline,

@@ -1,0 +1,7 @@
+1. Open terminal
+2. Run cd /Users/hopedev/Documents/CodeWorld/Nkabeh-ExpenceBudgetGoals-Tracker/app
+3. npx expo run:android
+4. SELECT id, email
+5. FROM auth.users
+6. WHERE email IS NOT NULL
+7. ORDER BY email;

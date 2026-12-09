@@ -67,6 +67,34 @@ describe('persisted outbox push', () => {
     apiState = createApi();
   });
 
+  it('maps a savings goal category to its remote line ID', async () => {
+    fixture.db.prepare('DELETE FROM outbox;').run();
+    fixture.db
+      .prepare(
+        `INSERT INTO savings_goals (id, household_id, name, target_amount, due_date, line_id)
+       VALUES ('goal-local', ?, 'Fund', 100000, '2026-12-31', 'line-real');`,
+      )
+      .run(fixture.householdId);
+    fixture.db
+      .prepare(
+        `INSERT INTO outbox (id, household_id, table_name, row_id, op)
+       VALUES ('goal-outbox', ?, 'savings_goals', 'goal-local', 'create');`,
+      )
+      .run(fixture.householdId);
+
+    await pushOutbox(fixture.db as never, apiState.api, { now: startTime });
+    const row = vi.mocked(apiState.api.upsert).mock.calls[0][1];
+    expect(row.line_id).not.toBe('line-real');
+    expect(row.line_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(
+      fixture.db
+        .prepare(
+          `SELECT household_id FROM sync_state WHERE table_name = 'remote-id:budget_lines:line-real';`,
+        )
+        .get(),
+    ).toEqual({ household_id: row.line_id });
+  });
+
   it('pushes income sources before budget and transaction references', async () => {
     const timestamp = startTime.toISOString();
     fixture.db.prepare('DELETE FROM outbox;').run();

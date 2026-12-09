@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   databaseNameForUser,
+  forgetUserDatabase,
   getActiveDatabaseName,
   hasActiveDatabase,
   legacyDatabaseName,
@@ -19,6 +20,7 @@ function memoryStore(): KeyValueStore & { data: Map<string, string> } {
     data,
     get: async (key) => data.get(key) ?? null,
     set: async (key, value) => void data.set(key, value),
+    remove: async (key) => void data.delete(key),
   };
 }
 
@@ -60,5 +62,13 @@ describe('resolveUserDatabaseName', () => {
   it('rejects malformed account ids', async () => {
     await expect(resolveUserDatabaseName('../evil', memoryStore())).rejects.toThrow('Invalid');
     expect(() => databaseNameForUser('a/b')).toThrow('Invalid');
+  });
+
+  it('forgets a deleted legacy owner without letting another account adopt the old database', async () => {
+    const store = memoryStore();
+    await resolveUserDatabaseName(userA, store);
+    await forgetUserDatabase(userA, store);
+    expect(store.data.has(`pg.localdb.user.${userA}`)).toBe(false);
+    expect(await resolveUserDatabaseName(userB, store)).toBe(databaseNameForUser(userB));
   });
 });

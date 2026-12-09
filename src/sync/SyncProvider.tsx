@@ -1,5 +1,13 @@
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { useAuth } from '@/src/auth/AuthProvider';
 import { hasActiveDatabase } from '@/src/data/activeDatabase';
@@ -18,9 +26,19 @@ const signedOut: SyncSnapshot = {
   lastSyncedAt: null,
 };
 
-type SyncContextValue = { snapshot: SyncSnapshot; syncNow: () => void };
+type SyncContextValue = {
+  snapshot: SyncSnapshot;
+  syncNow: () => void;
+  pause: () => Promise<void>;
+  resume: () => void;
+};
 
-const SyncContext = createContext<SyncContextValue>({ snapshot: signedOut, syncNow: () => {} });
+const SyncContext = createContext<SyncContextValue>({
+  snapshot: signedOut,
+  syncNow: () => {},
+  pause: async () => {},
+  resume: () => {},
+});
 
 function isReachable(state: NetInfoState): boolean {
   return state.isConnected !== false && state.isInternetReachable !== false;
@@ -29,6 +47,7 @@ function isReachable(state: NetInfoState): boolean {
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { session, householdBootstrapStatus } = useAuth();
   const [engine, setEngine] = useState<SyncEngine | null>(null);
+  const paused = useRef(false);
   const [snapshot, setSnapshot] = useState<SyncSnapshot>(signedOut);
   const canSync = Boolean(session) && householdBootstrapStatus === 'ready';
 
@@ -44,10 +63,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       .then((db) => {
         if (!active) return;
         const created = createSyncEngine({
-          push: async () => {
-            const result = await pushPendingChanges(db);
-            return { error: result.error, retryAt: result.retryAt };
-          },
+          push: async () => pushPendingChanges(db),
           pull: async () => {
             const result = await pullPendingChanges(db, getActiveHouseholdId(db));
             return { error: result.error };
@@ -79,12 +95,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    engine?.setEnabled(canSync);
+    engine?.setEnabled(canSync && !paused.current);
   }, [engine, canSync]);
 
   const value = useMemo<SyncContextValue>(
-    () => ({ snapshot, syncNow: () => void engine?.syncNow() }),
-    [engine, snapshot],
+    () => ({
+      snapshot,
+      syncNow: () => void engine?.syncNow(),
+      pause: async () => {
+        paused.current = true;
+        await engine?.pause();
+      },
+      resume: () => {
+        paused.current = false;
+        engine?.setEnabled(canSync);
+      },
+    }),
+    [engine, snapshot, canSync],
   );
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;

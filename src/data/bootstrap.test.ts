@@ -4,13 +4,42 @@ import { describe, expect, it } from 'vitest';
 import {
   beginOnboarding,
   completeOnboardingWithoutPlan,
+  finishOnboarding,
   initializeLocalApp,
   loadSeedPlan,
   needsOnboarding,
 } from './bootstrap';
 import { addIncomeStream } from './income';
+import { listLoans } from './loans';
 
 describe('first-run bootstrap flow', () => {
+  it('saves an unfinished loan and completes onboarding in one transaction', () => {
+    const db = new Database(':memory:');
+    const { householdId } = initializeLocalApp(db as never, { loadPlan: false });
+    beginOnboarding(db as never, householdId);
+    const loan = {
+      personName: 'Borrower',
+      lentOn: '2026-12-01',
+      amount: 50000,
+      plan: 'flexible' as const,
+    };
+
+    db.exec(`CREATE TRIGGER reject_completion BEFORE INSERT ON settings
+      WHEN NEW.key = 'onboarding_complete'
+      BEGIN SELECT RAISE(ABORT, 'completion failed'); END;`);
+    expect(() => finishOnboarding(db as never, householdId, loan)).toThrow('completion failed');
+    expect(listLoans(db as never, householdId)).toHaveLength(0);
+    expect(needsOnboarding(db as never, householdId)).toBe(true);
+
+    db.exec('DROP TRIGGER reject_completion;');
+    finishOnboarding(db as never, householdId, loan);
+    expect(listLoans(db as never, householdId)).toMatchObject([
+      { personName: 'Borrower', amount: 50000 },
+    ]);
+    expect(needsOnboarding(db as never, householdId)).toBe(false);
+    db.close();
+  });
+
   it('links seed-plan allocations to the income source selected during onboarding', () => {
     const db = new Database(':memory:');
     const { householdId } = initializeLocalApp(db as never, { loadPlan: false });

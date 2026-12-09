@@ -68,8 +68,10 @@ const idReferences: Partial<Record<SupportedTable, Record<string, SupportedTable
     line_id: 'budget_lines',
     debt_id: 'debts',
     income_stream_id: 'income_streams',
+    savings_goal_id: 'savings_goals',
   },
   debts: { income_stream_id: 'income_streams' },
+  savings_goals: { line_id: 'budget_lines' },
   savings_commitments: { goal_id: 'savings_goals', line_id: 'budget_lines' },
 };
 

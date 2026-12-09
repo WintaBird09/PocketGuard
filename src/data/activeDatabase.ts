@@ -6,6 +6,7 @@ const userKey = (userId: string) => `pg.localdb.user.${userId}`;
 export type KeyValueStore = {
   get: (key: string) => Promise<string | null>;
   set: (key: string, value: string) => Promise<void>;
+  remove?: (key: string) => Promise<void>;
 };
 
 let activeName: string | null = null;
@@ -30,6 +31,15 @@ function assertUserId(userId: string): void {
 export function databaseNameForUser(userId: string): string {
   assertUserId(userId);
   return `pocket-guard-${userId.toLowerCase()}.db`;
+}
+
+export async function forgetUserDatabase(userId: string, store: KeyValueStore): Promise<void> {
+  assertUserId(userId);
+  if (!store.remove) throw new Error('Device storage cannot remove account mappings.');
+  if ((await store.get(legacyOwnerKey)) === userId) {
+    await store.set(legacyOwnerKey, 'deleted-account');
+  }
+  await store.remove(userKey(userId));
 }
 
 // Each account gets its own database file. The first account to sign in on a device

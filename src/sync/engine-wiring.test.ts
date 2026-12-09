@@ -18,6 +18,38 @@ afterEach(() => vi.useRealTimers());
 // Real database, real push and pull code, fake network: proves a local write reaches the server
 // through the engine, survives an outage, and is not sent twice.
 describe('sync engine with real push and pull', () => {
+  it('uploads every batch before pulling when more than 50 records are queued', async () => {
+    const db = new Database(':memory:');
+    initializeLocalApp(db as never);
+    await ensureRemoteHouseholdMapping(db as never, 'a1000000-0000-4000-8000-000000000001', {
+      createHousehold: async () => remoteHousehold,
+    });
+    db.prepare('DELETE FROM outbox;').run();
+    for (let i = 0; i < 55; i += 1) {
+      settings.set(db as never, remoteHousehold, `batch-${i}`, String(i));
+    }
+
+    const upsert = vi.fn(async () => ({ error: null }));
+    const api: PushApi = { upsert, updateHousehold: vi.fn(async () => ({ error: null })) };
+    const pull = vi.fn(async () => {
+      expect(countPendingChanges(db as never)).toBe(0);
+      return { error: null };
+    });
+    const engine = createSyncEngine({
+      push: async () => pushOutbox(db as never, api),
+      pull,
+      pendingCount: () => countPendingChanges(db as never),
+    });
+
+    engine.setEnabled(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(upsert).toHaveBeenCalledTimes(55);
+    expect(pull).toHaveBeenCalledTimes(1);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'synced', pending: 0 });
+    engine.dispose();
+    db.close();
+  });
+
   it('uploads a write after the debounce, retries after failure, and never duplicates', async () => {
     const db = new Database(':memory:');
     initializeLocalApp(db as never);

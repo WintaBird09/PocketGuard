@@ -34,10 +34,12 @@ import { formatXAF } from '@/src/ui/theme';
 import { getCurrencyCode } from '@/src/domain/currency';
 import { confirmMomoImport, dismissMomoImport } from '@/src/momo/store';
 import { momoDelayNotice } from '@/src/domain/momoDelayNotice';
+import { getSavingsPlanner, type GoalPlan } from '@/src/data/savings';
 
 export default function AddTransactionScreen() {
   const params = useLocalSearchParams<{
     autostart?: string;
+    savingsLineId?: string;
     source?: string;
     momoImportId?: string;
     momoSource?: string;
@@ -57,12 +59,14 @@ export default function AddTransactionScreen() {
   const [database, setDatabase] = useState<DatabaseLike | null>(null);
   const [householdId, setHouseholdId] = useState('');
   const [lines, setLines] = useState<ExpenseLineOption[]>([]);
+  const [goals, setGoals] = useState<GoalPlan[]>([]);
+  const [selectedGoalId, setSelectedGoalId] = useState('');
   const [incomeStreams, setIncomeStreams] = useState<IncomeStream[]>([]);
-  const [selectedLineId, setSelectedLineId] = useState('');
+  const [selectedLineId, setSelectedLineId] = useState(params.savingsLineId ?? '');
   const [selectedIncomeStreamId, setSelectedIncomeStreamId] = useState('');
   const [amountInput, setAmountInput] = useState(params.momoAmount ?? '');
-  const [direction, setDirection] = useState<'expense' | 'income' | 'loan' | 'loan_repayment'>(
-    params.momoAction === 'RECEIVED' ? 'income' : 'expense',
+  const [direction, setDirection] = useState<'expense' | 'savings' | 'income' | 'loan' | 'loan_repayment'>(
+    params.momoAction === 'RECEIVED' ? 'income' : params.savingsLineId ? 'savings' : 'expense',
   );
   const [entrySource, setEntrySource] = useState<'MANUAL' | 'VOICE'>(
     params.source === 'VOICE' ? 'VOICE' : 'MANUAL',
@@ -151,11 +155,21 @@ export default function AddTransactionScreen() {
         }
         const month = monthKeyForDate(new Date(`${occurredOn}T12:00:00`), 'Africa/Douala');
         const lineOptions = listExpenseLines(db, household.id, month);
+        if (params.savingsLineId && !lineOptions.some((line) => line.id === params.savingsLineId && line.kind === 'savings')) {
+          throw new Error('This savings category is not available. Link an active category to the goal first.');
+        }
         const streams = listIncomeStreams(db, household.id);
+        const savingsGoals = getSavingsPlanner(db, household.id, Number(month.slice(0, 4)), month).goals;
         if (!active) return;
         setDatabase(db);
         setHouseholdId(household.id);
         setLines(lineOptions);
+        setGoals(savingsGoals);
+        if (params.savingsLineId) {
+          const matchingGoal = savingsGoals.find((goal) => goal.lineIds.length === 1 && goal.lineIds[0] === params.savingsLineId);
+          if (!matchingGoal) throw new Error('This category is not uniquely linked to a savings goal.');
+          setSelectedGoalId(matchingGoal.id);
+        }
         const suggestedLineId = matchLine(
           `${params.momoCounterparty ?? ''} ${params.momoUserMessage ?? ''}`,
           lineOptions,
@@ -184,6 +198,7 @@ export default function AddTransactionScreen() {
     params.momoCounterparty,
     params.momoPhone,
     params.momoUserMessage,
+    params.savingsLineId,
     reload,
     selectedLineId,
   ]);
@@ -314,7 +329,7 @@ export default function AddTransactionScreen() {
       return {
         review: getExpenseReview(database, householdId, {
           lineId: selectedLineId,
-          amount: amount + (momoImport?.item.fee ?? 0),
+          amount: amount + (direction === 'savings' ? 0 : (momoImport?.item.fee ?? 0)),
           occurredOn,
         }),
         error: null,
@@ -341,7 +356,8 @@ export default function AddTransactionScreen() {
   const directionOptions =
     momoImport?.item.action === 'TRANSFER'
       ? [
-          { value: 'expense' as const, label: 'Payment', icon: 'card-outline' as const },
+          { value: 'expense' as const, label: 'Spending', icon: 'card-outline' as const },
+          { value: 'savings' as const, label: 'Savings', icon: 'wallet-outline' as const },
           { value: 'loan' as const, label: 'Loan given', icon: 'hand-left-outline' as const },
           {
             value: 'loan_repayment' as const,
@@ -350,7 +366,8 @@ export default function AddTransactionScreen() {
           },
         ]
       : [
-          { value: 'expense' as const, label: 'Expense', icon: 'arrow-up-circle-outline' as const },
+          { value: 'expense' as const, label: 'Spending', icon: 'arrow-up-circle-outline' as const },
+          { value: 'savings' as const, label: 'Savings', icon: 'wallet-outline' as const },
           { value: 'income' as const, label: 'Income', icon: 'arrow-down-circle-outline' as const },
         ];
 
@@ -387,6 +404,14 @@ export default function AddTransactionScreen() {
     }
     if (!database || !householdId) {
       setError('The local database is not ready yet.');
+      return;
+    }
+    if (direction === 'savings' && !selectedGoalId) {
+      setError('Choose a savings goal.');
+      return;
+    }
+    if (direction === 'expense' && selectedLine?.kind === 'savings') {
+      setError('Choose Savings and select a goal for this payment.');
       return;
     }
 
@@ -430,6 +455,7 @@ export default function AddTransactionScreen() {
           amount,
           fee: momoImport.item.fee,
           direction,
+          savingsGoalId: direction === 'savings' ? selectedGoalId : undefined,
           note,
           occurredAt,
           lineId: selectedLineId,
@@ -454,6 +480,7 @@ export default function AddTransactionScreen() {
           occurredOn,
           source,
           rawText: source === 'VOICE' ? heard : null,
+          savingsGoalId: direction === 'savings' ? selectedGoalId : undefined,
         },
         confirmWarning,
         override,
@@ -492,6 +519,7 @@ export default function AddTransactionScreen() {
     const name = rawName.trim();
     if (!database || !householdId) return 'Your data is still loading.';
     if (!name) return 'Enter a name for the budget line.';
+    if (kind === 'savings') return 'Create savings goals from the Savings or Budget screen.';
     const existing = lines.find((line) => line.name.toLowerCase() === name.toLowerCase());
     try {
       const id = existing?.id ?? addBudgetLine(database, householdId, { name, kind });
@@ -583,6 +611,9 @@ export default function AddTransactionScreen() {
                   return;
                 }
                 setDirection(option.value);
+                setSelectedGoalId('');
+                setSelectedLineId('');
+                resetChecks();
               }}
               className={`min-h-16 flex-1 items-center justify-center rounded-lg border px-1 py-2 ${
                 direction === option.value
@@ -621,7 +652,7 @@ export default function AddTransactionScreen() {
             </Text>
             {momoImport.item.fee > 0 ? (
               <Text className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                Fee: {formatXAF(momoImport.item.fee)}. Included in the recorded expense total.
+                Fee: {formatXAF(momoImport.item.fee)}. {direction === 'savings' ? 'Recorded separately as spending.' : 'Included in the recorded expense total.'}
               </Text>
             ) : null}
             {!momoImport.item.recognized ? (
@@ -649,14 +680,38 @@ export default function AddTransactionScreen() {
           className="min-h-12 rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 text-2xl font-bold text-slate-900 dark:text-slate-100"
         />
 
-        {direction !== 'income' && direction !== 'loan_repayment' ? (
+        {direction === 'savings' ? (
+          <View className="mt-4">
+            <Text className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-200">Savings goal</Text>
+            {goals.filter((goal) => goal.lineIds.length === 1 && lines.some((line) => line.id === goal.lineIds[0] && line.kind === 'savings')).map((goal) => (
+              <Pressable
+                key={goal.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedGoalId === goal.id }}
+                onPress={() => {
+                  setSelectedGoalId(goal.id);
+                  setSelectedLineId(goal.lineIds[0]);
+                  setSelectedIncomeStreamId(lines.find((line) => line.id === goal.lineIds[0])?.incomeStreamId ?? '');
+                  resetChecks();
+                }}
+                className={`mb-2 min-h-12 justify-center rounded-xl border px-4 ${selectedGoalId === goal.id ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-900/30' : 'border-slate-200 dark:border-slate-700'}`}
+              >
+                <Text className="font-semibold text-slate-900 dark:text-slate-100">{goal.name}</Text>
+              </Pressable>
+            ))}
+            {goals.every((goal) => goal.lineIds.length !== 1 || !lines.some((line) => line.id === goal.lineIds[0] && line.kind === 'savings')) ? (
+              <Text className="text-sm text-slate-500 dark:text-slate-400">Create a savings goal with an active, unshared category first.</Text>
+            ) : null}
+          </View>
+        ) : null}
+        {direction === 'expense' || direction === 'loan' ? (
           <Text className="mb-2 mt-4 text-sm font-medium text-slate-700 dark:text-slate-200">
             Budget line
           </Text>
         ) : null}
-        {direction !== 'income' && direction !== 'loan_repayment' ? (
+        {direction === 'expense' || direction === 'loan' ? (
           <BudgetLinePicker
-            lines={lines}
+            lines={lines.filter((line) => line.kind !== 'savings')}
             selectedId={selectedLineId}
             onSelect={(id) => {
               setSelectedLineId(id);
@@ -668,18 +723,18 @@ export default function AddTransactionScreen() {
             onCreate={createLine}
           />
         ) : null}
-        {direction !== 'income' && direction !== 'loan_repayment' ? (
+        {direction === 'expense' || direction === 'loan' ? (
           <Text className="mt-2 text-xs text-slate-500 dark:text-slate-400">
             {selectedLine?.hardCap ? 'Hard cap line' : 'Flexible line'}
           </Text>
         ) : null}
 
-        {direction === 'expense' ? (
+        {direction === 'expense' || direction === 'savings' ? (
           <Text className="mb-2 mt-4 text-sm font-medium text-slate-700 dark:text-slate-200">
             Income source
           </Text>
         ) : null}
-        {direction === 'expense' ? (
+        {direction === 'expense' || direction === 'savings' ? (
           incomeStreams.length > 0 ? (
             <View className="flex-row flex-wrap gap-2">
               <Pressable
@@ -788,7 +843,7 @@ export default function AddTransactionScreen() {
       {direction !== 'income' && direction !== 'loan_repayment' ? (
         <View className="mt-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-sm">
           <Text className="mb-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-            Spend check
+            {direction === 'savings' ? 'Savings budget check' : 'Spend check'}
           </Text>
           {review ? (
             <>
@@ -796,7 +851,7 @@ export default function AddTransactionScreen() {
                 {review.result.status}: {review.result.reason}
               </Text>
               <Text className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                {formatXAF(review.spent)} spent of {formatXAF(review.planned)} planned.
+                {formatXAF(review.spent)} {direction === 'savings' ? 'saved' : 'spent'} of {formatXAF(review.planned)} planned.
               </Text>
               <Text className="mt-1 text-sm text-slate-600 dark:text-slate-300">
                 Remaining after this entry: {formatXAF(review.result.remainingAfter)}
@@ -860,7 +915,7 @@ export default function AddTransactionScreen() {
               ? !Number.isSafeInteger(amount) || amount <= 0 || saving
               : direction === 'loan_repayment'
                 ? !Number.isSafeInteger(amount) || amount <= 0 || saving
-                : !review || saving
+                : !review || saving || (direction === 'savings' && !selectedGoalId)
           }
           onPress={() => void save()}
           className={`min-h-12 flex-1 rounded-2xl px-4 py-3 ${

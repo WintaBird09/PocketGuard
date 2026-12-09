@@ -2,6 +2,21 @@
 
 Supabase migrations, seed data, and server-side logic live here.
 
+## Account deletion deployment
+
+Apply `migrations/20261209010000_delete_account.sql` before releasing the account deletion UI.
+The authenticated RPC deletes the caller's private households and auth user in one transaction;
+it refuses households with other members. Run `scripts/verify_account_deletion.sql` against a
+disposable project after applying all migrations. The script rolls its test data back.
+
+The app must be online to delete the server account. It clears this device's account database,
+photo and scheduled notifications after server confirmation, and retains a recovery marker until
+cleanup finishes. If the server outcome is uncertain and the original session can no longer be
+verified, manual support is required; do not assume deletion succeeded. Other devices' offline
+copies, user-exported files and independently managed backups are not erased by this operation.
+The Android MoMo pending queue, alert history and capture preferences are device-wide and cannot
+be attributed to an individual account, so deletion leaves them intact.
+
 ## Voice parsing deployment
 
 The `parse-expense` Edge Function requires the voice quota migration and two server-side

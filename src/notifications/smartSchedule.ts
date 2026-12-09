@@ -81,3 +81,7 @@ export function scheduleSmartNotificationRefresh(): void {
   if (Platform.OS === 'web' || !hasActiveDatabase()) return;
   enqueueReschedule();
 }
+
+export async function stopSmartNotificationRefresh(): Promise<void> {
+  await enqueueReschedule.cancelAndWait();
+}

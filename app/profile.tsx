@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Image, Pressable, Share, Text, TextInput, View } from 'react-native';
 
 import { useAuth } from '@/src/auth/AuthProvider';
@@ -25,6 +25,7 @@ import {
 import { Banner, Button } from '@/src/ui/controls';
 import { DatePickerField } from '@/src/ui/DatePickerField';
 import { PageLayout } from '@/src/ui/PageLayout';
+import { useSyncStatus } from '@/src/sync/SyncProvider';
 
 const inputClass =
   'mt-3 min-h-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3 text-base text-slate-900 dark:text-slate-100';
@@ -44,7 +45,10 @@ export default function ProfileScreen() {
     requestEmailChange,
     refreshUser,
     signOut,
+    deleteAccount,
+    householdBootstrapStatus,
   } = useAuth();
+  const sync = useSyncStatus();
   const user = session?.user;
   const savedInfo = getPersonalInfo(user);
 
@@ -70,6 +74,10 @@ export default function ProfileScreen() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signOutBusy, setSignOutBusy] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleting = useRef(false);
 
   const infoErrors = validatePersonalInfo(info);
   const infoChanged = (Object.keys(info) as (keyof PersonalInfo)[]).some(
@@ -186,6 +194,22 @@ export default function ProfileScreen() {
     } catch (cause) {
       setSignOutError(errorText(cause, 'Unable to sign out.'));
       setSignOutBusy(false);
+    }
+  };
+
+  const doDeleteAccount = async () => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await sync.pause();
+      await deleteAccount();
+    } catch (cause) {
+      sync.resume();
+      setDeleteError(errorText(cause, 'Unable to start account deletion.'));
+      setDeleteBusy(false);
+      deleting.current = false;
     }
   };
 
@@ -434,6 +458,56 @@ export default function ProfileScreen() {
           </View>
         ) : (
           <Button label="Sign out" variant="danger" onPress={() => setConfirmSignOut(true)} />
+        )}
+      </View>
+
+      <View className="mb-5 rounded-2xl border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 p-5">
+        <Text className="text-lg font-bold text-red-700 dark:text-red-400">Delete account</Text>
+        <Text className="mb-4 mt-1 text-sm text-slate-600 dark:text-slate-300">
+          Deleting your account permanently removes your Pocket Guard records stored online and on
+          this phone, including your profile photo. This cannot be undone. To use Pocket Guard
+          again, you’ll need to register and enter your information again.
+        </Text>
+        <Text className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+          Offline copies on other devices and files you exported are not deleted.
+        </Text>
+        <Text className="mb-1 font-bold text-slate-900 dark:text-slate-100">
+          MoMo information on this phone
+        </Text>
+        <Text className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+          Some captured MoMo messages waiting for review, transaction IDs used to prevent duplicate
+          alerts, and MoMo capture settings are stored on this phone—not in your account. They
+          remain after account deletion. Pending messages may appear if another account uses MoMo
+          capture on this phone.
+        </Text>
+        {deleteError ? <Banner tone="error">{deleteError}</Banner> : null}
+        {confirmDelete ? (
+          <View className="gap-3">
+            <Button
+              label={deleteBusy ? 'Deleting…' : 'Yes, permanently delete my account'}
+              variant="danger"
+              disabled={deleteBusy}
+              onPress={() => void doDeleteAccount()}
+            />
+            <Button
+              label="Cancel"
+              variant="outline"
+              disabled={deleteBusy}
+              onPress={() => setConfirmDelete(false)}
+            />
+          </View>
+        ) : (
+          <>
+            {householdBootstrapStatus === 'pending' ? (
+              <Banner tone="info">Wait for account setup to finish before deleting it.</Banner>
+            ) : null}
+            <Button
+              label="Delete account"
+              variant="danger"
+              disabled={!user || householdBootstrapStatus === 'pending'}
+              onPress={() => setConfirmDelete(true)}
+            />
+          </>
         )}
       </View>
 

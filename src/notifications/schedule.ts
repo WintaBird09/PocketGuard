@@ -14,7 +14,7 @@ import {
 } from './persisted-alerts';
 import { getPersistedLoanReminders } from './loan-alerts';
 import { getPersistedDailySummaries, getPersistedDailySummaryTime } from './daily-summary';
-import { scheduleSmartNotificationRefresh } from './smartSchedule';
+import { scheduleSmartNotificationRefresh, stopSmartNotificationRefresh } from './smartSchedule';
 import {
   createDebouncedRescheduler,
   createNotificationScheduler,
@@ -90,6 +90,11 @@ export async function cancelAllNotifications(): Promise<void> {
   } catch (error) {
     console.error('[notifications] Failed to cancel alerts on sign-out.', error);
   }
+}
+
+export async function cancelNotificationsForDeletion(): Promise<void> {
+  await Promise.all([enqueueReschedule.cancelAndWait(), stopSmartNotificationRefresh()]);
+  if (Platform.OS !== 'web') await Notifications.cancelAllScheduledNotificationsAsync();
 }
 
 export { schedulerIdentifier };

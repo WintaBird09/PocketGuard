@@ -232,4 +232,32 @@ describe('notification scheduler', () => {
     expect(onError).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  it('waits for an active refresh and cancels queued refreshes before deletion', async () => {
+    vi.useFakeTimers();
+    let release: () => void = () => {};
+    const reschedule = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          release = () => resolve([]);
+        }),
+    );
+    const enqueue = createDebouncedRescheduler(async () => alerts, reschedule, vi.fn(), 100);
+    enqueue();
+    await vi.advanceTimersByTimeAsync(100);
+    enqueue();
+    await vi.advanceTimersByTimeAsync(100);
+    let stopped = false;
+    const stopping = enqueue.cancelAndWait().then(() => {
+      stopped = true;
+    });
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    await vi.runAllTimersAsync();
+    expect(reschedule).toHaveBeenCalledTimes(1);
+    expect(stopped).toBe(true);
+    vi.useRealTimers();
+  });
 });

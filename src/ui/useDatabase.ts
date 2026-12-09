@@ -5,6 +5,7 @@ import { openAppDatabase, type DatabaseLike } from '@/src/data/db';
 import { getActiveHouseholdId } from '@/src/data/household';
 import { subscribeLocalDateOverride } from '@/src/domain/dates';
 import { useCurrency } from '@/src/ui/CurrencyProvider';
+import { useAuth } from '@/src/auth/AuthProvider';
 
 export type DatabaseState = {
   db: DatabaseLike | null;
@@ -18,8 +19,17 @@ export type DatabaseState = {
 
 export function useDatabase(): DatabaseState {
   useCurrency(); // re-render when the currency label changes
+  useAuth(); // re-read the household after account bootstrap changes its ID
   const [db, setDb] = useState<DatabaseLike | null>(null);
-  const [householdId, setHouseholdId] = useState('');
+  let householdId = '';
+  let householdError: string | null = null;
+  if (db) {
+    try {
+      householdId = getActiveHouseholdId(db);
+    } catch (cause) {
+      householdError = cause instanceof Error ? cause.message : 'Unable to open your household.';
+    }
+  }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -28,10 +38,9 @@ export function useDatabase(): DatabaseState {
     let active = true;
     openAppDatabase()
       .then((database) => {
-        const id = getActiveHouseholdId(database);
+        getActiveHouseholdId(database);
         if (!active) return;
         setDb(database);
-        setHouseholdId(id);
       })
       .catch((cause: unknown) => {
         if (active)
@@ -60,5 +69,5 @@ export function useDatabase(): DatabaseState {
   );
 
   const refresh = useCallback(() => setTick((current) => current + 1), []);
-  return { db, householdId, loading, error, tick, refresh };
+  return { db, householdId, loading, error: error ?? householdError, tick, refresh };
 }

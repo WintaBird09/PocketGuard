@@ -2,6 +2,7 @@ import type { DatabaseLike } from '../data/db';
 import { recordDebtPayment } from '../data/debts';
 import { createLoan, recordLoanRepayment, type LoanInput } from '../data/loans';
 import { transactions } from '../data/repos';
+import { validateSavingsGoal } from '../data/transaction-entry';
 
 import type { MomoPendingTransaction, MomoSource } from './MomoSmsParser';
 
@@ -19,7 +20,8 @@ export type StoredMomoImport = {
 export type MomoReviewValues = {
   amount: number;
   fee?: number;
-  direction: 'expense' | 'income' | 'loan' | 'loan_repayment';
+  direction: 'expense' | 'income' | 'loan' | 'loan_repayment' | 'savings';
+  savingsGoalId?: string;
   note: string;
   occurredAt: string;
   lineId?: string | null;
@@ -128,6 +130,10 @@ export function confirmMomoImport(
     if (!Number.isSafeInteger(values.amount) || values.amount <= 0) {
       throw new Error('Enter a positive whole amount.');
     }
+    if (values.direction === 'savings') {
+      if (!values.savingsGoalId || !values.lineId) throw new Error('Choose a savings goal.');
+      validateSavingsGoal(db, householdId, values.savingsGoalId, values.lineId, values.occurredAt.slice(0, 7));
+    }
     if (values.direction === 'loan') {
       createLoan(db, householdId, {
         ...values.loanInput,
@@ -157,13 +163,14 @@ export function confirmMomoImport(
     const transaction = transactions.add(db, householdId, {
       occurred_at: values.occurredAt,
       amount:
-        values.direction === 'income' || values.direction === 'loan_repayment'
+        values.direction === 'income' || values.direction === 'loan_repayment' || values.direction === 'savings'
           ? values.amount
           : values.amount + (values.fee ?? item.item.fee),
       direction:
         values.direction === 'income' || values.direction === 'loan_repayment'
           ? 'income'
-          : 'expense',
+          : values.direction === 'savings' ? 'savings' : 'expense',
+      savings_goal_id: values.direction === 'savings' ? values.savingsGoalId : null,
       line_id:
         values.direction === 'income' || values.direction === 'loan_repayment'
           ? null
@@ -177,6 +184,17 @@ export function confirmMomoImport(
       status: 'confirmed',
       override_reason: values.overrideReason?.trim() || null,
     });
+    const fee = values.fee ?? item.item.fee;
+    if (values.direction === 'savings' && fee > 0) {
+      transactions.add(db, householdId, {
+        occurred_at: values.occurredAt,
+        amount: fee,
+        direction: 'expense',
+        note: 'MoMo savings transaction fee',
+        source: item.source,
+        status: 'confirmed',
+      });
+    }
     sql
       .prepare(
         `UPDATE momo_imports SET state = 'confirmed', transaction_row_id = ?, updated_at = CURRENT_TIMESTAMP

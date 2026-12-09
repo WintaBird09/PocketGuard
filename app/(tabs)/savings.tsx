@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 
 import {
-  confirmSavingsCommitment,
   deleteSavingsGoal,
   getSavingsPlanner,
+  linkSavingsGoalToLine,
+  reviewSavingsMonth,
   type GoalPlan,
 } from '@/src/data/savings';
 import { nextMonth, previousMonth } from '@/src/data/plan';
@@ -33,7 +34,11 @@ function ProgressBar({ value }: { value: number }) {
 }
 
 function monthsLeft(goal: GoalPlan, currentMonth: string): number {
-  return goal.commitments.filter((c) => !c.savedAt && c.month >= currentMonth).length;
+  return goal.months.filter((item) =>
+    item.saved < item.planned && item.month >= currentMonth &&
+    (!goal.periodType || !goal.startMonth ||
+      (item.month >= goal.startMonth && item.month <= goal.dueDate.slice(0, 7))))
+    .length;
 }
 
 export default function SavingsScreen() {
@@ -44,7 +49,6 @@ export default function SavingsScreen() {
   const [view, setView] = useState<SavingsView>('monthly');
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [year, setYear] = useState<number | null>(null);
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
   const month = selectedMonth ?? currentMonth;
@@ -70,34 +74,29 @@ export default function SavingsScreen() {
 
   const monthItems = useMemo(
     () =>
-      (planner?.goals ?? []).flatMap((goal) =>
-        goal.commitments.filter((c) => c.month === month).map((c) => ({ goal, commitment: c })),
-      ),
+      (planner?.goals ?? []).map((goal) => ({
+        goal,
+        item: goal.months.find((entry) => entry.month === month) ?? {
+          month,
+          planned: 0,
+          saved: 0,
+          manualAmount: 0,
+          transactionAmount: 0,
+          needsReview: false,
+          reviewChoice: null,
+          reviewCommitmentId: null,
+          reviewSnapshot: null,
+        },
+      })),
     [planner, month],
   );
-  const monthPlanned = monthItems.reduce((n, i) => n + i.commitment.plannedAmount, 0);
-  const monthSaved = monthItems.reduce(
-    (n, i) => n + (i.commitment.savedAt ? (i.commitment.savedAmount ?? 0) : 0),
-    0,
-  );
-
-  const confirm = (commitmentId: string, planned: number) => {
-    if (!db || !householdId) return;
-    setError(null);
-    try {
-      const amount = Number(amounts[commitmentId] ?? planned);
-      confirmSavingsCommitment(db, householdId, commitmentId, amount);
-      scheduleNotificationRefresh();
-      refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to confirm the saving.');
-    }
-  };
+  const monthPlanned = monthItems.reduce((n, entry) => n + entry.item.planned, 0);
+  const monthSaved = monthItems.reduce((n, entry) => n + entry.item.saved, 0);
 
   const removeGoal = (goal: GoalPlan) => {
     Alert.alert(
       `Delete "${goal.name}"?`,
-      'This removes the goal and its planned monthly commitments. Budget allocations already set stay as they are.',
+      'A goal with transactions can only be deleted 30 days after its latest transaction, including deleted transactions. Deleting removes the goal and its commitments; budget allocations stay.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -118,6 +117,34 @@ export default function SavingsScreen() {
     );
   };
 
+  const review = (
+    goalId: string,
+    month: string,
+    snapshot: string,
+    choice: 'manual' | 'transactions' | 'both',
+  ) => {
+    if (!db || !householdId) return;
+    try {
+      reviewSavingsMonth(db, householdId, goalId, month, snapshot, choice);
+      setError(null);
+      scheduleNotificationRefresh();
+      refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save your review.');
+    }
+  };
+
+  const linkLine = (goalId: string, lineId: string) => {
+    if (!db || !householdId) return;
+    try {
+      linkSavingsGoalToLine(db, householdId, goalId, lineId);
+      setError(null);
+      refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to link this category.');
+    }
+  };
+
   const goalIcons = useMemo(
     () =>
       assignLineIcons(
@@ -134,6 +161,7 @@ export default function SavingsScreen() {
       title="Savings"
       subtitle="Your goals, month by month and year by year"
       loading={loading}
+      keyboardAware
     >
       {failure ? <Banner tone="error">{failure}</Banner> : null}
 
@@ -144,36 +172,36 @@ export default function SavingsScreen() {
         className="mb-4 min-h-12 flex-row items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3"
       >
         <Ionicons name="add-circle" size={22} color="#fff" />
-        <Text className="text-base font-bold text-white">Add new savings</Text>
+        <Text className="text-base font-bold text-white">Create a savings goal</Text>
       </Pressable>
 
       {planner ? (
         <>
           <View className="rounded-3xl bg-emerald-700 p-5">
             <Text className="text-xs font-semibold uppercase tracking-widest text-emerald-100">
-              Saved across all goals
+              Total saved across goals
             </Text>
             <Text className="mt-1 text-3xl font-extrabold text-white">
               {formatXAF(planner.totalSaved)}
             </Text>
             <Text className="mt-1 text-sm text-emerald-100">
-              of {formatXAF(planner.totalTarget)} · {pct(planner.totalSaved, planner.totalTarget)}%
+              Budget is your plan. A recorded payment counts as saved.
             </Text>
-            <View className="mt-3 h-2.5 overflow-hidden rounded-full bg-emerald-900/40">
-              <View
-                className="h-full rounded-full bg-white"
-                style={{ width: `${pct(planner.totalSaved, planner.totalTarget)}%` }}
-              />
-            </View>
             <View className="mt-4 flex-row gap-3">
               <View className="flex-1 rounded-2xl bg-white/15 p-3">
-                <Text className="text-xs text-emerald-100">This month</Text>
+                <Text className="text-xs text-emerald-100">Saved this month</Text>
                 <Text className="mt-1 text-base font-bold text-white">
-                  {formatXAF(planner.goals.reduce((n, g) => n + g.thisMonthPlanned, 0))}
+                  {formatXAF(
+                    planner.goals.reduce(
+                      (sum, goal) =>
+                        sum + (goal.months.find((item) => item.month === currentMonth)?.saved ?? 0),
+                      0,
+                    ),
+                  )}
                 </Text>
               </View>
               <View className="flex-1 rounded-2xl bg-white/15 p-3">
-                <Text className="text-xs text-emerald-100">{planner.year} plan</Text>
+                <Text className="text-xs text-emerald-100">Budgeted in calendar {planner.year}</Text>
                 <Text className="mt-1 text-base font-bold text-white">
                   {formatXAF(planner.yearPlanned)}
                 </Text>
@@ -236,7 +264,7 @@ export default function SavingsScreen() {
               <View className="mb-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
                 <View className="flex-row justify-between">
                   <Text className="text-sm text-slate-600 dark:text-slate-300">
-                    Saved this month
+                    Saved / budgeted in {monthLabel(month)}
                   </Text>
                   <Text className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     {formatXAF(monthSaved)} / {formatXAF(monthPlanned)}
@@ -247,51 +275,6 @@ export default function SavingsScreen() {
                 </View>
               </View>
 
-              {monthItems.length === 0 ? (
-                <Text className="text-sm text-slate-600 dark:text-slate-300">
-                  No savings are planned for {monthLabel(month)}.
-                </Text>
-              ) : (
-                monthItems.map(({ goal, commitment }) => (
-                  <View
-                    key={commitment.id}
-                    className="mb-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4"
-                  >
-                    <View className="flex-row items-center justify-between">
-                      <Text className="flex-1 text-base font-bold text-slate-900 dark:text-slate-100">
-                        {goal.name}
-                      </Text>
-                      <Text className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                        {formatXAF(commitment.plannedAmount)}
-                      </Text>
-                    </View>
-                    {commitment.savedAt ? (
-                      <Text className="mt-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                        ✓ Saved {formatXAF(commitment.savedAmount ?? 0)}
-                      </Text>
-                    ) : (
-                      <View className="mt-3 flex-row items-center gap-3">
-                        <TextInput
-                          accessibilityLabel={`Saved amount for ${goal.name}`}
-                          keyboardType="number-pad"
-                          value={amounts[commitment.id] ?? String(commitment.plannedAmount)}
-                          onChangeText={(value) =>
-                            setAmounts((current) => ({ ...current, [commitment.id]: value }))
-                          }
-                          className="min-h-12 min-w-28 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-3 text-base font-semibold text-slate-900 dark:text-slate-100"
-                        />
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => confirm(commitment.id, commitment.plannedAmount)}
-                          className="min-h-12 flex-1 items-center justify-center rounded-xl bg-emerald-600 px-4 py-3"
-                        >
-                          <Text className="font-bold text-white">I have saved</Text>
-                        </Pressable>
-                      </View>
-                    )}
-                  </View>
-                ))
-              )}
             </View>
           ) : (
             <View className="mt-4">
@@ -309,7 +292,7 @@ export default function SavingsScreen() {
                   />
                 </Pressable>
                 <Text className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  {activeYear}
+                  Calendar year {activeYear}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
@@ -350,11 +333,15 @@ export default function SavingsScreen() {
                     <View key={item.month} className="flex-1 items-center justify-end">
                       <View
                         className="w-full justify-end overflow-hidden rounded-t-md bg-slate-200 dark:bg-slate-700"
-                        style={{ height: Math.max(4, (item.planned / maxBar) * 120) }}
+                        style={{
+                          height: Math.max(4, (Math.max(item.planned, item.saved) / maxBar) * 120),
+                        }}
                       >
                         <View
                           className="w-full bg-emerald-500"
-                          style={{ height: `${pct(item.saved, item.planned)}%` }}
+                          style={{
+                            height: `${pct(item.saved, Math.max(item.planned, item.saved))}%`,
+                          }}
                         />
                       </View>
                     </View>
@@ -415,14 +402,14 @@ export default function SavingsScreen() {
                 No goals yet
               </Text>
               <Text className="mt-1 text-center text-sm text-slate-600 dark:text-slate-300">
-                Tap “Add new savings” to set a target, a date and a monthly amount.
+                Create a goal for one month or a 12-month plan.
               </Text>
             </View>
           ) : (
             planner.goals.map((goal) => {
               const icon = goalIcons.get(goal.id);
-              const progress = pct(goal.saved, goal.target);
-              const done = goal.saved >= goal.target;
+              const progress = pct(goal.periodSaved, goal.target);
+              const done = goal.target > 0 && goal.periodSaved >= goal.target;
               const behind = goal.overdueMonths.length > 0;
               const status = done
                 ? {
@@ -441,11 +428,15 @@ export default function SavingsScreen() {
                       pill: 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300',
                       bar: 'bg-emerald-500',
                     };
-              const next = goal.commitments.find((c) => !c.savedAt && c.month >= currentMonth);
-              const yearOfGoal = goal.commitments
-                .filter((c) => c.month.startsWith(String(activeYear)))
-                .reduce((n, c) => n + c.plannedAmount, 0);
-              const remaining = Math.max(0, goal.target - goal.saved);
+              const next = goal.months.find(
+                (item) => item.saved < item.planned && item.month >= currentMonth,
+              );
+              const yearOfGoal = goal.months.filter((item) =>
+                item.month.startsWith(String(activeYear)),
+              );
+              const yearSaved = yearOfGoal.reduce((sum, item) => sum + item.saved, 0);
+              const yearPlanned = yearOfGoal.reduce((sum, item) => sum + item.planned, 0);
+              const remaining = Math.max(0, goal.target - goal.periodSaved);
               return (
                 <View
                   key={goal.id}
@@ -472,7 +463,9 @@ export default function SavingsScreen() {
                           {goal.name}
                         </Text>
                         <Text className="text-xs text-slate-500 dark:text-slate-400">
-                          By {goal.dueDate}
+                          {goal.periodType && goal.startMonth
+                            ? `${goal.periodType === 'year' ? '12-month goal' : 'One-month goal'} · ${monthLabel(goal.startMonth)}${goal.periodType === 'year' ? ` to ${monthLabel(goal.dueDate.slice(0, 7))}` : ''}`
+                            : `Target date: ${goal.dueDate}`}
                         </Text>
                       </View>
                       <View className={`rounded-full px-2.5 py-1 ${status.pill.split(' ')[0]}`}>
@@ -484,7 +477,7 @@ export default function SavingsScreen() {
 
                     <View className="mt-4 flex-row items-end justify-between">
                       <Text className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-                        {formatXAF(goal.saved)}
+                        {formatXAF(goal.periodSaved)}
                       </Text>
                       <Text className="text-sm font-semibold text-slate-500 dark:text-slate-400">
                         {progress}% of {formatXAF(goal.target)}
@@ -503,18 +496,18 @@ export default function SavingsScreen() {
                     <View className="mt-4 flex-row gap-2">
                       <View className="flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
                         <Text className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          PER MONTH
+                          SAVED / BUDGET {view === 'monthly' ? monthLabel(month, 'short').toUpperCase() : 'THIS MONTH'}
                         </Text>
                         <Text className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {formatXAF(goal.monthlyAmount)}
+                          {formatXAF(goal.months.find((item) => item.month === (view === 'monthly' ? month : currentMonth))?.saved ?? 0)} / {formatXAF(goal.months.find((item) => item.month === (view === 'monthly' ? month : currentMonth))?.planned ?? 0)}
                         </Text>
                       </View>
                       <View className="flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
                         <Text className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          IN {activeYear}
+                          SAVED / PLANNED {activeYear}
                         </Text>
                         <Text className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {formatXAF(yearOfGoal)}
+                          {formatXAF(yearSaved)} / {formatXAF(yearPlanned)}
                         </Text>
                       </View>
                       <View className="flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
@@ -537,10 +530,78 @@ export default function SavingsScreen() {
                         className="mt-3 flex-row items-center justify-between rounded-2xl bg-emerald-50 dark:bg-emerald-900/30 px-3 py-2.5"
                       >
                         <Text className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
-                          Next: {formatXAF(next.plannedAmount)} in {monthLabel(next.month, 'short')}
+                          Remaining: {formatXAF(next.planned - next.saved)} in{' '}
+                          {monthLabel(next.month, 'short')}
                         </Text>
                         <Ionicons name="chevron-forward" size={16} color="#047857" />
                       </Pressable>
+                    ) : null}
+                    {goal.months.filter((item) => item.reviewSnapshot).map((item) => (
+                      <View key={item.month} className="mt-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-900/30">
+                        <Text className="text-sm text-amber-900 dark:text-amber-200">
+                          {monthLabel(item.month)}: {item.transactionAmount > 0
+                            ? `Manual confirmation ${formatXAF(item.manualAmount)}; transactions ${formatXAF(item.transactionAmount)}. Are these the same payment? `
+                            : `Previously reviewed transactions were removed or moved. Keep the ${formatXAF(item.manualAmount)} manual confirmation? `}
+                          {item.needsReview
+                            ? 'Until reviewed, only the manual amount is counted.'
+                            : item.reviewChoice === 'both'
+                              ? 'Both amounts are currently counted.'
+                              : item.reviewChoice === 'manual'
+                                ? 'The manual amount is currently counted.'
+                                : 'Only transactions are currently counted.'}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: item.reviewChoice === 'transactions' }}
+                          onPress={() => review(goal.id, item.month, item.reviewSnapshot!, 'transactions')}
+                          className="mt-3 min-h-12 justify-center rounded-xl bg-emerald-600 px-3"
+                        >
+                          <Text className="text-center font-bold text-white">
+                            {item.transactionAmount > 0 ? 'Same payment: count transactions' : 'Exclude the manual amount'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: item.reviewChoice === (item.transactionAmount > 0 ? 'both' : 'manual') }}
+                          onPress={() => review(goal.id, item.month, item.reviewSnapshot!, item.transactionAmount > 0 ? 'both' : 'manual')}
+                          className="mt-2 min-h-12 justify-center rounded-xl border border-emerald-600 px-3"
+                        >
+                          <Text className="text-center font-bold text-emerald-700 dark:text-emerald-300">
+                            {item.transactionAmount > 0 ? 'Different payments: count both' : 'Keep the manual amount'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                    {goal.hasAmbiguousLines ? (
+                      <Text className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                        A savings category is linked to more than one goal. Its transactions are not
+                        counted. Use a separate category for the goal, then edit those transactions
+                        to use it.
+                      </Text>
+                    ) : null}
+                    {goal.canLinkLine ? (
+                      <View className="mt-3">
+                        <Text className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          Link the savings category used for this goal:
+                        </Text>
+                        {planner.unlinkedLines.map((line) => (
+                          <Pressable
+                            key={line.id}
+                            accessibilityRole="button"
+                            onPress={() => linkLine(goal.id, line.id)}
+                            className="mt-2 min-h-12 justify-center rounded-xl border border-emerald-600 px-3"
+                          >
+                            <Text className="font-semibold text-emerald-700 dark:text-emerald-300">
+                              Link {line.name}
+                            </Text>
+                          </Pressable>
+                        ))}
+                        {planner.unlinkedLines.length === 0 ? (
+                          <Text className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            No unlinked savings categories are available.
+                          </Text>
+                        ) : null}
+                      </View>
                     ) : null}
                     {behind ? (
                       <Text className="mt-2 text-xs font-semibold text-red-700 dark:text-red-400">

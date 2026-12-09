@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Link, Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 
@@ -50,7 +50,7 @@ export default function HomeScreen() {
   useCurrency();
   const router = useRouter();
   const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const { session } = useAuth();
+  const { session, householdBootstrapStatus } = useAuth();
   const firstName = getDisplayLabel(session?.user).split(/\s+/)[0];
   const [dashboard, setDashboard] = useState<ReturnType<typeof getHomeDashboardSnapshot> | null>(
     null,
@@ -68,7 +68,6 @@ export default function HomeScreen() {
     database: DatabaseLike;
     householdId: string;
   } | null>(null);
-  const [onboarding, setOnboarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
 
@@ -91,7 +90,7 @@ export default function HomeScreen() {
           const householdId = household.id;
           if (needsOnboarding(database, householdId)) {
             beginOnboarding(database, householdId);
-            if (active) setOnboarding(true);
+            if (active) router.replace('/onboarding');
             return;
           }
           const month = currentMonthKey();
@@ -134,7 +133,6 @@ export default function HomeScreen() {
                 ? { database, householdId }
                 : null,
             );
-            setOnboarding(false);
             setError(null);
           }
         } catch (cause) {
@@ -148,15 +146,15 @@ export default function HomeScreen() {
       return () => {
         active = false;
       };
-    }, [retry]),
+      // Re-read the active household after an asynchronous re-key.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [retry, router, householdBootstrapStatus]),
   );
 
   const insightData = useMemo(
     () => (extras.facts ? { insights: buildFinanceInsights(extras.facts) } : null),
     [extras.facts],
   );
-
-  if (onboarding) return <Redirect href="/onboarding" />;
 
   if (error) {
     return (

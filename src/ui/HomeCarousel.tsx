@@ -54,20 +54,14 @@ export function HomeCarousel({ dashboard, savings, month, owedToYou, expectedInc
   const currentPageRef = useRef(0);
   const summary = dashboard.summary;
 
-  const spentRatio = dashboard.totalPlanned > 0 ? summary.spent / dashboard.totalPlanned : 0;
+  const spendingPlanned = dashboard.lines
+    .filter((line) => line.kind !== 'savings')
+    .reduce((sum, line) => sum + line.planned, 0);
+  const spentRatio = spendingPlanned > 0 ? summary.spent / spendingPlanned : 0;
   const dayRatio = summary.monthLength > 0 ? summary.daysElapsed / summary.monthLength : 0;
-  const goal = savings
-    ? goalPeriodView(period, {
-        month,
-        monthLength: summary.monthLength,
-        months: savings.months,
-        yearPlanned: savings.yearPlanned,
-        yearSaved: savings.yearSaved,
-      })
-    : null;
   const netWorth = (savings?.totalSaved ?? 0) + owedToYou - summary.debtRemaining;
   const flowMax = Math.max(summary.income, summary.spent, 1);
-  const pageCount = 4;
+  const pageCount = 3 + Math.max(1, savings?.goals.length ?? 0);
 
   const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
   const onEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -115,7 +109,7 @@ export function HomeCarousel({ dashboard, savings, month, owedToYou, expectedInc
               {formatXAF(summary.spent)}
             </Text>
             <Text className="text-sm text-indigo-200">
-              of {formatXAF(dashboard.totalPlanned)} planned
+              of {formatXAF(spendingPlanned)} planned for spending
             </Text>
             <View className="mt-3 h-2.5 overflow-hidden rounded-full bg-indigo-900/40">
               <View
@@ -142,76 +136,119 @@ export function HomeCarousel({ dashboard, savings, month, owedToYou, expectedInc
             </View>
           </Slide>
 
-          <Slide width={width} color="bg-emerald-700">
-            <View className="flex-row items-center justify-between">
+          {savings?.goals.length ? (
+            savings.goals.map((savingsGoal) => {
+              const yearMonths = savingsGoal.months.filter((item) =>
+                savingsGoal.periodType === 'year' && savingsGoal.startMonth
+                  ? item.month >= savingsGoal.startMonth && item.month <= savingsGoal.dueDate.slice(0, 7)
+                  : item.month.startsWith(month.slice(0, 4)),
+              );
+              const goal = goalPeriodView(period, {
+                month,
+                monthLength: summary.monthLength,
+                months: savingsGoal.months,
+                yearPlanned: yearMonths.reduce((sum, item) => sum + item.planned, 0),
+                yearSaved: yearMonths.reduce((sum, item) => sum + item.saved, 0),
+              });
+              return (
+                <Slide key={savingsGoal.id} width={width} color="bg-emerald-700">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-xs font-semibold uppercase tracking-widest text-emerald-100">
+                      {savingsGoal.name}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Open the savings screen"
+                      hitSlop={8}
+                      onPress={() => router.push('/savings')}
+                      className="flex-row items-center"
+                    >
+                      <Text className="text-xs font-bold text-white">Open</Text>
+                      <Ionicons name="chevron-forward" size={14} color="#ffffff" />
+                    </Pressable>
+                  </View>
+                  <View className="mt-3 flex-row self-start rounded-full bg-black/20 p-1">
+                    {periods.map((item) => (
+                      <Pressable
+                        key={item.key}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: period === item.key }}
+                        onPress={() => setPeriod(item.key)}
+                        className={`min-h-8 justify-center rounded-full px-4 ${
+                          period === item.key ? 'bg-white' : ''
+                        }`}
+                      >
+                        <Text
+                          className={`text-xs font-bold ${
+                            period === item.key ? 'text-emerald-800' : 'text-white'
+                          }`}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <>
+                    <Text className="mt-3 text-xs font-semibold text-emerald-100">
+                      {period === 'week'
+                        ? 'Weekly estimate'
+                        : period === 'year' && savingsGoal.periodType === 'year'
+                          ? '12-month goal'
+                          : goal.label}
+                    </Text>
+                    <Text className="text-3xl font-extrabold text-white">
+                      {formatXAF(goal.saved)}
+                    </Text>
+                    <Text className="text-sm text-emerald-100">
+                      of {formatXAF(goal.target)} planned
+                    </Text>
+                    <View className="mt-3 h-2.5 overflow-hidden rounded-full bg-black/25">
+                      <View
+                        className="h-full rounded-full bg-white"
+                        style={{ width: `${goal.progress}%` }}
+                      />
+                    </View>
+                    <Text className="mt-2 text-xs text-emerald-100">
+                      {goal.progress}% · goal period {formatXAF(savingsGoal.periodSaved)} of{' '}
+                      {formatXAF(savingsGoal.target)}
+                    </Text>
+                    {period === 'week' ? (
+                      <Text className="mt-1 text-xs text-emerald-100">
+                        Estimated from this month, not actual weekly payments.
+                      </Text>
+                    ) : null}
+                    {savingsGoal.months.some((item) => item.needsReview) ? (
+                      <Text className="mt-1 text-xs font-semibold text-amber-100">
+                        Possible duplicate payment needs review in Savings.
+                      </Text>
+                    ) : null}
+                  </>
+                </Slide>
+              );
+            })
+          ) : (
+            <Slide width={width} color="bg-emerald-700">
               <Text className="text-xs font-semibold uppercase tracking-widest text-emerald-100">
                 Savings & goals
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open the savings screen"
-                hitSlop={8}
-                onPress={() => router.push('/savings')}
-                className="flex-row items-center"
-              >
-                <Text className="text-xs font-bold text-white">Open</Text>
-                <Ionicons name="chevron-forward" size={14} color="#ffffff" />
-              </Pressable>
-            </View>
-            <View className="mt-3 flex-row self-start rounded-full bg-black/20 p-1">
-              {periods.map((item) => (
-                <Pressable
-                  key={item.key}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: period === item.key }}
-                  onPress={() => setPeriod(item.key)}
-                  className={`min-h-8 justify-center rounded-full px-4 ${
-                    period === item.key ? 'bg-white' : ''
-                  }`}
-                >
-                  <Text
-                    className={`text-xs font-bold ${
-                      period === item.key ? 'text-emerald-800' : 'text-white'
-                    }`}
-                  >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            {goal && savings && savings.goals.length > 0 ? (
-              <>
-                <Text className="mt-3 text-xs font-semibold text-emerald-100">{goal.label}</Text>
-                <Text className="text-3xl font-extrabold text-white">{formatXAF(goal.saved)}</Text>
-                <Text className="text-sm text-emerald-100">
-                  of {formatXAF(goal.target)} planned
-                </Text>
-                <View className="mt-3 h-2.5 overflow-hidden rounded-full bg-black/25">
-                  <View
-                    className="h-full rounded-full bg-white"
-                    style={{ width: `${goal.progress}%` }}
-                  />
-                </View>
-                <Text className="mt-2 text-xs text-emerald-100">
-                  {goal.progress}% · all goals {formatXAF(savings.totalSaved)} of{' '}
-                  {formatXAF(savings.totalTarget)}
-                </Text>
-              </>
-            ) : (
               <View className="mt-4">
                 <Text className="text-sm text-emerald-100">
-                  No goals yet. Set a target and a monthly amount to start.
+                  {savings
+                    ? 'No goals yet. Set a target and a monthly amount to start.'
+                    : 'Savings data is unavailable.'}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => router.push('/savings-form')}
-                  className="mt-3 min-h-11 items-center justify-center self-start rounded-2xl bg-white px-4 py-2.5"
-                >
-                  <Text className="font-bold text-emerald-800">Add a savings goal</Text>
-                </Pressable>
+                {savings ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push('/savings-form')}
+                    className="mt-3 min-h-11 items-center justify-center self-start rounded-2xl bg-white px-4 py-2.5"
+                  >
+                    <Text className="font-bold text-emerald-800">Add a savings goal</Text>
+                  </Pressable>
+                ) : null}
               </View>
-            )}
-          </Slide>
+            </Slide>
+          )}
 
           <Slide width={width} color="bg-slate-900">
             <Text className="text-xs font-semibold uppercase tracking-widest text-slate-300">
@@ -222,7 +259,7 @@ export function HomeCarousel({ dashboard, savings, month, owedToYou, expectedInc
             >
               {formatXAF(summary.remaining)}
             </Text>
-            <Text className="text-sm text-slate-300">left after spending this month</Text>
+            <Text className="text-sm text-slate-300">left after spending and savings this month</Text>
             <View className="mt-4 gap-3">
               <View>
                 <View className="flex-row justify-between">

@@ -54,6 +54,7 @@ export type SeedPlan = {
 
 export const SEED_MONTHS = ['2026-09', '2026-10', '2026-11', '2026-12'] as const;
 export const SEED_MONTHLY_INCOME = 1092000;
+export const initialHouseholdId = 'household-seed';
 
 type SeedLineSpec = SeedLine & { amounts: readonly [number, number, number, number] };
 
@@ -216,7 +217,7 @@ export function loadPlanSep2026(): SeedPlan {
 
   return {
     household: {
-      id: 'household-seed',
+      id: initialHouseholdId,
       name: 'Pocket Guard Household',
       currency: 'XAF',
       month_start_day: 1,

@@ -3,6 +3,7 @@ import { dayOfMonth, daysInMonth, effectiveNow } from '../domain/dates';
 
 import type { DatabaseLike } from './db';
 import type { BudgetLine, DashboardSummary } from './types';
+import { getSavingsPlanner } from './savings';
 
 type DashboardDatabase = DatabaseLike & {
   prepare: (sql: string) => {
@@ -32,7 +33,7 @@ type LineRow = {
 
 type TransactionRow = {
   amount: number;
-  direction: 'expense' | 'income' | 'transfer';
+  direction: 'expense' | 'income' | 'transfer' | 'savings';
   line_id: string | null;
   debt_id: string | null;
 };
@@ -77,25 +78,30 @@ export function getHomeDashboardSnapshot(
 
   const transactionRows = database
     .prepare(
-      `SELECT amount, direction, line_id, debt_id
-       FROM transactions
-       WHERE household_id = ? AND substr(occurred_at, 1, 7) = ?
-         AND deleted_at IS NULL AND status = 'confirmed';`,
+      `SELECT t.amount, CASE WHEN t.direction = 'expense' AND bl.kind = 'savings'
+        THEN 'savings' ELSE t.direction END AS direction, t.line_id, t.debt_id
+       FROM transactions t LEFT JOIN budget_lines bl ON bl.id = t.line_id AND bl.household_id = t.household_id
+       WHERE t.household_id = ? AND substr(t.occurred_at, 1, 7) = ?
+         AND t.deleted_at IS NULL AND t.status = 'confirmed';`,
     )
     .all(householdId, monthKey) as unknown as TransactionRow[];
 
-  const totals = sumTransactionTotals(transactionRows);
+  const totals = sumTransactionTotals(transactionRows.filter(
+    (row): row is TransactionRow & { direction: 'expense' | 'income' | 'transfer' } => row.direction !== 'savings',
+  ));
+  const monthlySavings = transactionRows.filter((row) => row.direction === 'savings')
+    .reduce((sum, row) => sum + Number(row.amount), 0);
   const spentByLine = new Map<string, number>();
   const paidByDebt = new Map<string, number>();
   for (const transaction of transactionRows) {
-    if (transaction.direction !== 'expense') continue;
+    if (transaction.direction !== 'expense' && transaction.direction !== 'savings') continue;
     if (transaction.line_id) {
       spentByLine.set(
         transaction.line_id,
         (spentByLine.get(transaction.line_id) ?? 0) + transaction.amount,
       );
     }
-    if (transaction.debt_id) {
+    if (transaction.debt_id && transaction.direction === 'expense') {
       paidByDebt.set(
         transaction.debt_id,
         (paidByDebt.get(transaction.debt_id) ?? 0) + transaction.amount,
@@ -135,30 +141,13 @@ export function getHomeDashboardSnapshot(
     0,
   );
 
-  const savingsRows = database
-    .prepare(
-      `SELECT sg.target_amount, sc.month, sc.planned_amount, sc.saved_amount
-       FROM savings_goals sg
-       LEFT JOIN savings_commitments sc
-         ON sc.goal_id = sg.id AND sc.household_id = sg.household_id AND sc.deleted_at IS NULL
-       WHERE sg.household_id = ? AND sg.deleted_at IS NULL;`,
-    )
-    .all(householdId) as {
-    target_amount: number;
-    month: string | null;
-    planned_amount: number | null;
-    saved_amount: number | null;
-  }[];
-  const savingsTarget = Number(savingsRows[0]?.target_amount ?? 0);
-  const savingsSaved = savingsRows.reduce(
-    (sum, row) => sum + (row.saved_amount === null ? 0 : Number(row.saved_amount)),
-    0,
-  );
-  const plannedToDate = savingsRows.reduce(
-    (sum, row) =>
-      row.month && row.month <= monthKey ? sum + Number(row.planned_amount ?? 0) : sum,
-    0,
-  );
+  const savings = getSavingsPlanner(database, householdId, Number(monthKey.slice(0, 4)), monthKey);
+  const savingsTarget = savings.totalTarget;
+  const savingsSaved = savings.totalSaved;
+  const plannedToDate = savings.goals
+    .flatMap((goal) => goal.months)
+    .filter((item) => item.month <= monthKey)
+    .reduce((sum, item) => sum + item.planned, 0);
   const savingsStatus = savingsSaved >= plannedToDate ? 'On track' : 'Behind';
 
   const label = monthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -166,7 +155,7 @@ export function getHomeDashboardSnapshot(
     label,
     income: totals.income,
     spent: totals.expenses,
-    remaining: totals.income - totals.expenses,
+    remaining: totals.income - totals.expenses - monthlySavings,
     savingsTarget,
     savingsSaved,
     debtRemaining,

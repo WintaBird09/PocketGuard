@@ -45,6 +45,17 @@ export async function openAppDatabase(name = getActiveDatabaseName()): Promise<D
   };
 }
 
+export function eraseDatabaseContents(db: DatabaseLike): void {
+  const exec = db.exec ?? db.execSync;
+  if (!exec || !db.transaction) throw new Error('Unable to erase the local database.');
+  const run = (sql: string) => exec.call(db, sql);
+  run('PRAGMA secure_delete = ON;');
+  db.transaction(() => {
+    for (const table of tableDefinitions) run(`DELETE FROM "${table.name}";`);
+  })();
+  run('VACUUM;');
+}
+
 function toSqliteBindValues(values: unknown[]): (string | number | null | boolean)[] {
   return values.map((value) => {
     if (
@@ -86,8 +97,13 @@ export function runMigrations(db: DatabaseLike): void {
   addColumnIfMissing(db, 'income_streams', 'recurring_start_month', 'TEXT NULL');
   addColumnIfMissing(db, 'transactions', 'income_stream_id', 'TEXT NULL');
   addColumnIfMissing(db, 'transactions', 'recurring_income_month', 'TEXT NULL');
+  addColumnIfMissing(db, 'transactions', 'savings_goal_id', 'TEXT NULL');
   addColumnIfMissing(db, 'loans', 'income_stream_id', 'TEXT NULL');
   addColumnIfMissing(db, 'debts', 'income_stream_id', 'TEXT NULL');
+  addColumnIfMissing(db, 'savings_goals', 'line_id', 'TEXT NULL');
+  addColumnIfMissing(db, 'savings_goals', 'period_type', 'TEXT NULL');
+  addColumnIfMissing(db, 'savings_goals', 'start_month', 'TEXT NULL');
+  addColumnIfMissing(db, 'savings_commitments', 'review_resolution', 'TEXT NULL');
   runSql(
     `CREATE UNIQUE INDEX IF NOT EXISTS transactions_recurring_income_month_unique
        ON transactions (household_id, income_stream_id, recurring_income_month)
@@ -101,7 +117,14 @@ export function runMigrations(db: DatabaseLike): void {
 
 function addColumnIfMissing(
   db: DatabaseLike,
-  table: 'allocations' | 'income_streams' | 'transactions' | 'loans' | 'debts',
+  table:
+    | 'allocations'
+    | 'income_streams'
+    | 'transactions'
+    | 'loans'
+    | 'debts'
+    | 'savings_goals'
+    | 'savings_commitments',
   column: string,
   definition: string,
 ): void {

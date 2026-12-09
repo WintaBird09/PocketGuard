@@ -17,7 +17,8 @@ import {
   type LineKind,
 } from '@/src/data/plan';
 import { buildFundingBreakdown, planAutoAssign, projectSourceBalance } from '@/src/data/funding';
-import { addSavingsGoal } from '@/src/data/savings';
+import { addSavingsGoalForPeriod, getSavingsPlanner, setSavingsMonthTarget } from '@/src/data/savings';
+import { inTransaction } from '@/src/data/household';
 import { getIncomeMonth, listIncomeStreams } from '@/src/data/income';
 import { effectiveNow, monthKeyForDate } from '@/src/domain/dates';
 import { toneForUsedRatio } from '@/src/domain/lineBalance';
@@ -74,6 +75,7 @@ export default function BudgetScreen() {
           plan: getMonthPlan(db, householdId, month, showArchived),
           incomeStreams: listIncomeStreams(db, householdId),
           incomeMonth: getIncomeMonth(db, householdId, month),
+          savings: getSavingsPlanner(db, householdId, Number(month.slice(0, 4)), month),
         },
         failure: null,
       };
@@ -199,6 +201,17 @@ export default function BudgetScreen() {
   const groups = kinds
     .map((kind) => ({ kind, lines: plan.lines.filter((line) => line.kind === kind) }))
     .filter((group) => group.lines.length > 0);
+  const savingsGoals = view.savings.goals.map((goal) => {
+    const candidateLineId = goal.lineIds.length === 1 ? goal.lineIds[0] : null;
+    const line = plan.lines.find((item) => item.id === candidateLineId && !item.archived);
+    return {
+      id: goal.id,
+      name: goal.name,
+      lineId: line?.id ?? null,
+      planned: line?.planned ?? 0,
+      incomeStreamId: line?.incomeStreamId ?? null,
+    };
+  });
 
   return (
     <PageLayout
@@ -240,21 +253,32 @@ export default function BudgetScreen() {
         <BudgetLineForm
           month={month}
           sources={funding}
+          savingsGoals={savingsGoals}
           onCancel={() => setAdding(false)}
           onSubmit={(draft) =>
             guardOverAllocation(
-              null,
+              savingsGoals.find((goal) => goal.id === draft.savingsGoalId) ?? null,
               { planned: draft.amount, incomeStreamId: draft.incomeStreamId },
               () => {
-                if (draft.goal) {
-                  addSavingsGoal(
+                if (draft.savingsGoalId) {
+                  const goal = savingsGoals.find((item) => item.id === draft.savingsGoalId);
+                  if (!goal?.lineId) throw new Error('Link this goal to a savings category first.');
+                  const lineId = goal.lineId;
+                  inTransaction(db!, () => {
+                    setAllocation(db!, householdId, lineId, month, draft.amount, draft.incomeStreamId);
+                    setSavingsMonthTarget(db!, householdId, goal.id, month, draft.amount);
+                  });
+                  setAdding(false);
+                  return `Updated ${goal.name} for ${monthLabel(month)}.`;
+                }
+                if (draft.savingsPeriod) {
+                  addSavingsGoalForPeriod(
                     db!,
                     householdId,
                     {
                       name: draft.name,
-                      target: draft.goal.target,
                       monthlyAmount: draft.amount,
-                      dueDate: draft.goal.dueDate,
+                      periodType: draft.savingsPeriod,
                     },
                     month,
                     draft.incomeStreamId,

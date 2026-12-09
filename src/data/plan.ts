@@ -85,7 +85,7 @@ export function getMonthPlan(
         a.income_stream_id,
         COALESCE((SELECT SUM(t.amount) FROM transactions t
           WHERE t.household_id = bl.household_id AND t.line_id = bl.id
-            AND t.direction = 'expense' AND t.status = 'confirmed'
+            AND t.direction IN ('expense', 'savings') AND t.status = 'confirmed'
             AND t.deleted_at IS NULL AND substr(t.occurred_at, 1, 7) = ?), 0) AS spent
        FROM budget_lines bl
        LEFT JOIN allocations a
@@ -165,7 +165,7 @@ function writeAllocation(
 
   const now = new Date().toISOString();
   const existing = prepare(
-    `SELECT id FROM allocations
+    `SELECT id, planned_amount FROM allocations
       WHERE household_id = ? AND line_id = ? AND month = ? AND deleted_at IS NULL LIMIT 1;`,
   ).get(householdId, lineId, month);
   let id: string;
@@ -191,6 +191,68 @@ function writeAllocation(
     ).run(id, householdId, lineId, month, amount, incomeStreamId ?? null, now, now);
   }
   appendOutboxEntry(db, householdId, 'allocations', id, 'upsert');
+  if (!existing || Number(existing.planned_amount) !== amount || incomeStreamId === undefined) {
+    syncSavingsTarget(db, householdId, lineId, month, amount, now);
+  }
+}
+
+function syncSavingsTarget(
+  db: DatabaseLike,
+  householdId: string,
+  lineId: string,
+  month: string,
+  amount: number,
+  now: string,
+): void {
+  const prepare = requirePrepared(db);
+  const goals = prepare(
+    `SELECT DISTINCT sg.id, sg.period_type, sg.start_month, sg.due_date
+     FROM savings_goals sg
+     WHERE sg.household_id = ? AND sg.deleted_at IS NULL
+       AND (sg.line_id = ? OR EXISTS (
+         SELECT 1 FROM savings_commitments sc
+         WHERE sc.household_id = sg.household_id AND sc.goal_id = sg.id
+           AND sc.line_id = ? AND sc.deleted_at IS NULL
+       ));`,
+  ).all(householdId, lineId, lineId);
+  if (goals.length === 0) return;
+  if (goals.length !== 1 || typeof goals[0].id !== 'string') {
+    throw new Error('This savings category is linked to multiple goals. Resolve the links first.');
+  }
+  const goal = goals[0];
+  const goalId = goal.id;
+  if (typeof goalId !== 'string') throw new Error('Invalid savings goal.');
+  const rows = prepare(
+    `SELECT id, planned_amount FROM savings_commitments
+     WHERE household_id = ? AND goal_id = ? AND month = ? AND deleted_at IS NULL;`,
+  ).all(householdId, goalId, month);
+  if (rows.length > 1) throw new Error('Multiple savings targets exist for this month.');
+  const existing = rows[0];
+  if (existing && typeof existing.id !== 'string') throw new Error('Invalid savings target.');
+  if (existing && Number(existing.planned_amount) === amount) return;
+  if (!existing && amount === 0) return;
+  const id = existing ? String(existing.id) : newId();
+  if (existing) {
+    prepare(
+      'UPDATE savings_commitments SET planned_amount = ?, updated_at = ? WHERE id = ? AND household_id = ?;',
+    ).run(amount, now, id, householdId);
+  } else {
+    prepare(
+      `INSERT INTO savings_commitments
+       (id, household_id, goal_id, line_id, month, planned_amount, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+    ).run(id, householdId, goalId, lineId, month, amount, now, now);
+  }
+  appendOutboxEntry(db, householdId, 'savings_commitments', id, 'upsert');
+  if (goal.period_type && typeof goal.start_month === 'string' && typeof goal.due_date === 'string') {
+    const total = prepare(
+      `SELECT COALESCE(SUM(planned_amount), 0) AS total FROM savings_commitments
+       WHERE household_id = ? AND goal_id = ? AND deleted_at IS NULL AND month BETWEEN ? AND ?;`,
+    ).get(householdId, goalId, goal.start_month, goal.due_date.slice(0, 7));
+    prepare('UPDATE savings_goals SET target_amount = ?, updated_at = ? WHERE id = ? AND household_id = ?;')
+      .run(Number(total?.total ?? 0), now, goalId, householdId);
+    appendOutboxEntry(db, householdId, 'savings_goals', goalId, 'upsert');
+  }
 }
 
 // Copies planned amounts into `to` for every active line that has no allocation there yet.

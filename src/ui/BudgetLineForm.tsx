@@ -2,13 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { effectiveNow } from '../domain/dates';
-
 import type { FundingSource } from '../data/funding';
 import { projectSourceBalance } from '../data/funding';
 import type { LineKind } from '../data/plan';
 import { Button, Chip, monthLabel } from './controls';
-import { DatePickerField } from './DatePickerField';
 import { formatXAF } from './theme';
 import { getCurrencyCode } from '../domain/currency';
 
@@ -17,8 +14,16 @@ export type BudgetLineDraft = {
   kind: LineKind;
   amount: number;
   incomeStreamId: string | null;
-  /** Present when the line is a savings goal with a target date. */
-  goal?: { target: number; dueDate: string };
+  savingsGoalId?: string;
+  savingsPeriod?: 'month' | 'year';
+};
+
+export type SavingsGoalOption = {
+  id: string;
+  name: string;
+  lineId: string | null;
+  planned: number;
+  incomeStreamId: string | null;
 };
 
 const kinds: { value: LineKind; label: string }[] = [
@@ -64,12 +69,14 @@ const inputClass =
 export function BudgetLineForm({
   month,
   sources,
+  savingsGoals,
   onSubmit,
   onCancel,
 }: {
   month: string;
   /** Income sources available this month, with their current balance. */
   sources: FundingSource[];
+  savingsGoals: SavingsGoalOption[];
   onSubmit: (draft: BudgetLineDraft) => void;
   onCancel: () => void;
 }) {
@@ -79,38 +86,23 @@ export function BudgetLineForm({
   const [streamId, setStreamId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [savingsType, setSavingsType] = useState<'month' | 'goal'>('month');
-  const [targetText, setTargetText] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [savingsType, setSavingsType] = useState<'month' | 'year'>('month');
+  const [savingsGoalId, setSavingsGoalId] = useState<string | null>(null);
 
-  const isGoal = kind === 'savings' && savingsType === 'goal';
-  const target = Number(targetText.replace(/[\s,]/g, ''));
-  const monthsToGo = (() => {
-    if (!dueDate) return 0;
-    const [sy, sm] = month.split('-').map(Number);
-    const [dy, dm] = dueDate.split('-').map(Number);
-    return Math.max(0, (dy - sy) * 12 + (dm - sm) + 1);
-  })();
-  const targetValid = Number.isSafeInteger(target) && target > 0;
-  const suggested = isGoal && targetValid && monthsToGo > 0 ? Math.ceil(target / monthsToGo) : 0;
-
+  const chosenGoal = kind === 'savings' ? savingsGoals.find((goal) => goal.id === savingsGoalId) : undefined;
+  const duplicate = kind === 'savings' && !chosenGoal && name.trim()
+    ? savingsGoals.find((goal) => goal.name.trim().toLowerCase() === name.trim().toLowerCase())
+    : undefined;
   const choices = sources.filter((source) => source.streamId !== null);
   const selected = choices.find((source) => source.streamId === streamId) ?? null;
   const cleaned = amountText.replace(/[\s,]/g, '');
-  const amount = cleaned === '' ? (isGoal ? suggested : 0) : Number(cleaned);
-  const amountValid = Number.isSafeInteger(amount) && amount >= 0;
-  const goalError =
-    submitted && isGoal
-      ? !targetValid
-        ? 'Enter a target amount.'
-        : !dueDate
-          ? 'Choose a target date.'
-          : null
-      : null;
-  const nameError = submitted && name.trim() === '' ? 'Enter a name for the budget line.' : null;
+  const amount = cleaned === '' ? 0 : Number(cleaned);
+  const amountValid = Number.isSafeInteger(amount) && amount >= 0 &&
+    (kind !== 'savings' || Boolean(chosenGoal) || savingsType !== 'year' || Number.isSafeInteger(amount * 12));
+  const nameError = submitted && !chosenGoal && name.trim() === '' ? 'Enter a name for the budget line.' : null;
   const amountError = !amountValid ? 'Enter a whole amount, 0 or more.' : null;
   const projection = amountValid
-    ? projectSourceBalance(choices, null, { planned: amount, incomeStreamId: streamId })
+    ? projectSourceBalance(choices, chosenGoal ?? null, { planned: amount, incomeStreamId: streamId })
     : null;
   const over = projection !== null && projection.left < 0;
 
@@ -121,7 +113,7 @@ export function BudgetLineForm({
         Planned for {monthLabel(month)}. Fields marked * are required.
       </Text>
 
-      <Field label="Line name" required error={nameError}>
+      {!chosenGoal ? <Field label="Line name" required error={nameError}>
         <TextInput
           accessibilityLabel="New line name"
           placeholder="e.g. Groceries"
@@ -130,7 +122,7 @@ export function BudgetLineForm({
           onChangeText={setName}
           className={`${inputClass} ${nameError ? 'border-red-400' : 'border-slate-200 dark:border-slate-700'}`}
         />
-      </Field>
+      </Field> : null}
 
       <Field label="Category" hint="Running and miscellaneous lines default to a hard cap.">
         <View className="flex-row flex-wrap gap-2">
@@ -146,73 +138,79 @@ export function BudgetLineForm({
       </Field>
 
       {kind === 'savings' ? (
-        <Field label="Savings type">
+        <Field label="Savings goal" hint="Choose an existing goal, or create a new one.">
+          <View className="flex-row flex-wrap gap-2">
+            <Chip label="New goal" active={!chosenGoal} onPress={() => setSavingsGoalId(null)} />
+            {savingsGoals.map((goal) => (
+              <Chip
+                key={goal.id}
+                label={goal.name}
+                active={savingsGoalId === goal.id}
+                onPress={() => {
+                  setSavingsGoalId(goal.id);
+                  setAmountText(String(goal.planned));
+                  setStreamId(goal.incomeStreamId);
+                }}
+              />
+            ))}
+          </View>
+          {duplicate ? (
+            <View className="mt-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-900/30">
+              <Text className="text-sm text-amber-900 dark:text-amber-200">
+                A goal named {duplicate.name} already exists. Use it instead of creating a duplicate.
+              </Text>
+              <Chip label={`Use ${duplicate.name}`} active={false} onPress={() => {
+                setSavingsGoalId(duplicate.id);
+                setAmountText(String(duplicate.planned));
+                setStreamId(duplicate.incomeStreamId);
+              }} />
+            </View>
+          ) : null}
+          {chosenGoal && !chosenGoal.lineId ? (
+            <Text className="mt-2 text-sm text-red-700 dark:text-red-400">
+              Link this goal to one savings category on the Savings screen first.
+            </Text>
+          ) : null}
+        </Field>
+      ) : null}
+
+      {kind === 'savings' && !chosenGoal ? (
+        <Field label="Goal period">
           <View className="flex-row gap-2">
             <View className="flex-1">
               <Chip
-                label="This month only"
+                label="One month"
                 active={savingsType === 'month'}
                 onPress={() => setSavingsType('month')}
               />
             </View>
             <View className="flex-1">
               <Chip
-                label="Goal with target"
-                active={savingsType === 'goal'}
-                onPress={() => setSavingsType('goal')}
+                label="12 months"
+                active={savingsType === 'year'}
+                onPress={() => setSavingsType('year')}
               />
             </View>
           </View>
         </Field>
       ) : null}
 
-      {isGoal ? (
-        <>
-          <Field
-            label={`Target amount (${getCurrencyCode()})`}
-            required
-            error={goalError && !targetValid ? goalError : null}
-          >
-            <TextInput
-              accessibilityLabel="Target amount"
-              placeholder="500000"
-              placeholderTextColor="#94a3b8"
-              keyboardType="number-pad"
-              value={targetText}
-              onChangeText={setTargetText}
-              className={`${inputClass} border-slate-200 dark:border-slate-700`}
-            />
-          </Field>
-          <DatePickerField
-            label="Target date"
-            value={dueDate}
-            onChange={setDueDate}
-            error={goalError && targetValid ? goalError : null}
-            minimumDate={new Date(effectiveNow().getFullYear(), effectiveNow().getMonth(), 1)}
-            maximumDate={new Date(effectiveNow().getFullYear() + 10, 11, 31)}
-            startOnToday
-          />
-        </>
-      ) : null}
-
       <Field
-        label={
-          isGoal ? `Monthly saving (${getCurrencyCode()})` : `Planned amount (${getCurrencyCode()})`
-        }
+        label={`Planned amount (${getCurrencyCode()})`}
         error={amountError}
         hint={
-          isGoal && monthsToGo > 0 && amount > 0
-            ? `${formatXAF(amount)} a month for ${monthsToGo} month${monthsToGo === 1 ? '' : 's'}${
-                amount * monthsToGo < target ? ' · will fall short of the target' : ''
-              }. Leave blank to use the suggested amount.`
-            : isGoal
-              ? 'Calculated from the target and date; you can override it.'
-              : undefined
+          kind === 'savings'
+            ? chosenGoal
+              ? `Updates the goal's target for ${monthLabel(month)}.`
+              : savingsType === 'year'
+                ? `Plans this amount each month for 12 months. Total: ${formatXAF(amount * 12)}.`
+                : `Plans this amount for ${monthLabel(month)}.`
+            : undefined
         }
       >
         <TextInput
           accessibilityLabel="Planned amount"
-          placeholder={isGoal && suggested ? String(suggested) : '0'}
+          placeholder="0"
           placeholderTextColor="#94a3b8"
           keyboardType="number-pad"
           value={amountText}
@@ -224,7 +222,7 @@ export function BudgetLineForm({
       <Field
         label="Funded by (income source)"
         hint={
-          isGoal
+          kind === 'savings' && !chosenGoal && savingsType === 'year'
             ? `Applies to ${monthLabel(month)}; choose the source for later months on the Budget screen.`
             : 'Sources with income or budgets in this month.'
         }
@@ -331,18 +329,19 @@ export function BudgetLineForm({
         <View className="flex-1">
           <Button
             label="Save line"
-            disabled={!amountValid || (isGoal && amount <= 0)}
+            disabled={!amountValid || Boolean(duplicate) || Boolean(chosenGoal && !chosenGoal.lineId) || (kind === 'savings' && !chosenGoal && amount <= 0)}
             onPress={() => {
               setSubmitted(true);
-              if (name.trim() === '' || !amountValid) return;
-              if (isGoal) {
-                if (!targetValid || !dueDate) return;
+              if ((!chosenGoal && name.trim() === '') || !amountValid || duplicate) return;
+              if (kind === 'savings') {
+                if (chosenGoal && !chosenGoal.lineId) return;
                 onSubmit({
-                  name,
+                  name: chosenGoal?.name ?? name,
                   kind,
                   amount,
                   incomeStreamId: streamId,
-                  goal: { target, dueDate },
+                  savingsGoalId: chosenGoal?.id,
+                  savingsPeriod: chosenGoal ? undefined : savingsType,
                 });
                 return;
               }

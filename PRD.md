@@ -81,7 +81,7 @@ Notes for agents: use the latest stable Expo SDK at scaffold time and follow cur
 - **Allocation:** planned amount for a line in a given month (needed because debt lines change month to month).
 - **Transaction:** a recorded income, expense, or transfer. Expenses must reference a budget line.
 - **Spend check:** a pure function answering "if I spend X on line L now, what happens?".
-- **Savings commitment:** a planned amount per month toward a goal, closed only when the owner taps "I have saved".
+- **Savings commitment:** a planned amount per month toward a goal, compared with confirmed savings transactions and any separately confirmed savings.
 - **XAF integers only:** store money as integer XAF (no decimals, no floats). Display as `120,000 XAF`.
 
 ## 7. Functional requirements (MVP)
@@ -146,7 +146,7 @@ else OK
 
 ### 7.5 Dashboard
 
-- FR-19. Home has a compact header (small greeting, a **mic** that starts voice entry directly, a **+** that opens the Add menu, and the profile picture) and a **swipeable card carousel** with paging dots: Spending (indigo: spent vs planned, days left, month-pace marker, income and cash flow), Savings & goals (green, with a **Week | Month | Year** switch defaulting to the current month; week is the month prorated to seven days), Income vs spending, and Net worth (savings + money owed to you − debts). Below are **Where to focus** insight cards and a Needs attention list (lines over plan or ≥80% used; a green note when all are on plan). The former "Just say it" strip was removed.
+- FR-19. Home has a compact header (small greeting, a **mic** that starts voice entry directly, a **+** that opens the Add menu, and the profile picture) and a **swipeable card carousel** with paging dots: Spending (indigo: spent vs planned, days left, month-pace marker, income and cash flow), a green slide for each savings goal with a **Week | Month | Year** switch defaulting to the current month, Income vs spending, and Net worth (savings + money owed to you − debts). The week is clearly labelled as a monthly estimate prorated to seven days, not actual weekly transactions. Below are **Where to focus** insight cards and a Needs attention list (lines over plan or ≥80% used; a green note when all are on plan). The former "Just say it" strip was removed.
 - FR-19b. **Finance insights** (pure logic in `src/domain/financeInsights.ts`, facts gathered by `src/data/homeFacts.ts`): savings rate with the 50/30/20 check, month-end spending forecast, top categories and change vs last month, income-source dependency and funding gaps, emergency-fund runway, debt payoff progress, daily safe-to-spend, unusual or duplicate spending, and goal progress (on track or behind). Cards are compact, ordered by urgency, and each opens a detail sheet showing the working and a "Take action" link. Debt interest cost is not computed because no interest rate is stored. Earlier line-level analytics remain in `src/domain/spendingInsights.ts`.
 - FR-19c. The **+** button opens an Add menu (`src/ui/AddMenu.tsx`): Transaction, Savings, Budget line, Income; Budget and Income open their add form directly (`?add=1`).
 - FR-19d. **Currency** (display only): the shared picker (`src/ui/CurrencyPicker.tsx`) lists about 95 world currencies (`src/domain/currency.ts`) and appears both in new-user onboarding ("About" step) and in Settings → Currency. The default is detected from the phone's region (XAF fallback); the user's explicit choice is stored per device. Amounts are not converted.
@@ -158,7 +158,7 @@ else OK
 
 - FR-19f. **Income screen** (More → Income): sources (Salary, Business, Rental, Other) with full add / edit / delete; a month strip with **swipe** between months showing that month's total and per-source amounts; one unified "Add income" form that creates a source when none exists; optional **fixed monthly income** that is planned each month until it is **confirmed as received**; received entries can be edited.
 - FR-19g. **Budget ↔ income:** each budget line can be funded by an income source (`allocations.income_stream_id`), and expenses keep their source. The Budget plan shows a "Funded by income" card (received + expected, budgeted, spent, left per source) and a "Funded by X" tag per line (`src/data/funding.ts`).
-- FR-19h. **Add budget form** (`src/ui/BudgetLineForm.tsx`): month, amount and an income-source dropdown with a live "balance left" projection; an amber **Save anyway** confirmation when a source would be over-allocated; **Auto-assign** spreads unassigned lines across sources. Choosing **Savings** shows target amount, target date, a "This month only" or "Goal with target" choice and an editable monthly amount; the chosen source applies to the first month only.
+- FR-19h. **Add budget form** (`src/ui/BudgetLineForm.tsx`): month, amount and an income-source dropdown with a live "balance left" projection; an amber **Save anyway** confirmation when a source would be over-allocated; **Auto-assign** spreads unassigned lines across sources. Choosing **Savings** allows an existing goal to be selected or a one-month or 12-month goal to be created. Warn about duplicate goal names and use the existing goal rather than creating another. The budgeted amount updates the linked goal's monthly target; the chosen income source applies to the first month only for a new 12-month plan.
 - FR-19i. **Inbox** (`app/inbox.tsx`) has a summary card, filters, an empty state and item cards; discard needs a second tap; classifying lists lines with what is left on each.
 
 ### 7.6 Alerts (all local notifications, work offline)
@@ -166,7 +166,7 @@ else OK
 - FR-22. **Daily summary at 20:00** local time: spent today, biggest line movements, lines ≥80%, tomorrow's due items. Time is configurable.
 - FR-23. **Threshold alerts** when a line crosses 50%, 80%, 100% (fires at save time and on app start).
 - FR-24. **Pace alert**: "Fuel 85% used, 10 days left" when usage % exceeds elapsed-month % by a configurable margin (default 20 points).
-- FR-25. **Savings reminder** on configured days until the commitment is confirmed.
+- FR-25. **Savings reminder** on configured days until the monthly target is met.
 - FR-26. **Debt reminder** 7 and 2 days before a deadline.
 - FR-27. Notifications are scheduled/rescheduled on every data change, using Android exact-alarm rules per current Expo docs; degrade gracefully if exact alarms are denied.
 - FR-27a. **Smart local notifications:** Settings has independent opt-in switches and time controls for MoMo transaction alerts, morning greeting (default 07:00), and evening reminder (default 20:00). Notification permission is explained before requesting it; denial leaves the selected feature off. Each type has its own Android channel. Scheduled tasks are replaced/canceled when settings change, use device-local time, and are restored by Expo Notifications after Android reboot. MoMo alerts additionally require SMS permission and the MoMo SMS toggle.
@@ -175,11 +175,12 @@ else OK
 
 ### 7.7 Savings follow-up
 
-- FR-28. Savings goals (seed: 2,000,000 XAF by 31 Dec 2026, "kids savings counts toward target = YES"). The owner can add **several goals**, each with a name, target, target date and monthly commitment (suggested as target ÷ months); creating a goal creates a savings budget line, one commitment and one allocation per month up to the target date (the last month only takes what is still missing). A goal can be deleted (its commitments are soft-deleted; allocations already set stay).
+- FR-28. The owner can create a **one-month goal** or a **12-month goal** starting in a chosen month. A 12-month goal plans the chosen amount each month for 12 consecutive months, including across calendar years. Creating a goal creates a linked savings budget line and monthly commitments/allocations; changing an allocation changes the corresponding goal target. Older goals retain their existing plans. A goal with no transactions can be deleted immediately. Otherwise it can be deleted starting 30 calendar days after the latest transaction date, including deleted transactions; commitments are soft-deleted and existing allocations stay. Offline deletion decisions use transactions currently synced to the device.
 - FR-29. Each month has savings commitments (kids account transfer, flexible extra save). Each shows `planned` and `saved`.
-- FR-30. Button **"I have saved"** records the amount (default = planned, editable) with a timestamp, and updates goal progress. Unconfirmed commitments after the due date show as overdue and trigger the reminder.
+- FR-30. Confirmed expense transactions assigned to a goal's unambiguously linked savings category count toward that goal in the transaction's month; multiple partial payments accumulate. Button **"I have saved"** also records a separate manual confirmation. When both exist in the same goal and month, keep the manual amount in totals and ask the owner whether to count the transactions instead or count both; review again if the payments change. Never guess which goal owns a shared or unlinked category. An unmet monthly target after the due date shows as overdue and triggers the reminder.
 - FR-31. The Savings screen shows the gap analysis: projected total if the plan is followed vs. goal, and the shortfall.
-- FR-31b. **Savings screen layout:** "Add new savings" at the top; a summary card (total saved vs target, this month, year plan); a **Monthly | Annual** switch. Monthly view steps month by month with saved vs planned and an "I have saved" row per goal. Annual view steps year by year with planned vs saved totals, a 12-month bar chart and a month list that opens that month. Each goal is a card with its own icon, status (On track / Behind / Goal reached), progress, per-month, per-year and months-left figures, next payment, unconfirmed months and delete.
+- FR-31b. **Savings screen layout:** a goal creation action and an explanation distinguishing budgeted from actually saved, followed by a **Monthly | Annual** switch. Monthly view shows the combined saved vs budgeted amount. Annual view shows calendar-year totals and a monthly breakdown; goal cards separately show each one-month or rolling 12-month goal period and its progress. Review existing manual/transaction overlaps on the affected goal card. Record savings payments through Transactions and edit savings budgets through Budget.
+- FR-31c. Transaction entry distinguishes Spending and Savings. Savings requires a goal with a unique active savings category and is stored with its goal reference; it reduces available cash without being counted as spending. Transactions Overview shows savings for the selected period, and each goal card shows saved versus budgeted for the selected month. Older expense records on savings categories remain readable as savings without rewriting their records. For MoMo savings, fees are recorded separately as spending.
 
 ### 7.8 Debt tracker
 
@@ -207,6 +208,7 @@ Loans are money owed **to the owner**; Debts (§7.8) are money the owner owes. L
 - FR-P2. **Email change with verification:** the new address is pending until the verification link is confirmed (redirect `pocketguard://auth/callback` must be allowed in Supabase); a pending banner is shown meanwhile.
 - FR-P3. **Invite and share:** the app can share an invitation message through the system share sheet.
 - FR-P4. Password change and sign-out remain on this screen.
+- FR-P5. **Delete account:** the user can permanently delete their account from the Profile screen. Deleting the account removes the user and their account records from the live system (this device's SQLite data and photo, server-side rows belonging to their private household, and the Supabase auth user). Before deletion the user must explicitly confirm a warning that (a) this action is permanent and cannot be undone, (b) their account records will be deleted, and (c) using the app again requires re-registration and entering information and records from scratch. Deletion requires connectivity; interrupted cleanup must be recoverable without claiming success prematurely. Shared households must not be deleted while another user is a member. Offline copies on other devices and external exports or backups must be removed separately. Device-wide MoMo captures, alert history and capture preferences remain because they are shared across accounts; the warning must disclose this. After deletion the user is signed out and returned to the sign-up/login screen.
 
 ### 7.9 Sync and backup
 
@@ -274,10 +276,10 @@ All tables: `id uuid pk (client-generated)`, `household_id uuid`, `created_at`, 
 - `budget_lines(id, name, kind, hard_cap, sort_order, archived)`
 - `income_streams(id, name, kind 'salary|business|rental|other')`
 - `allocations(id, line_id, month, planned_amount, income_stream_id null)` — unique (line_id, month)
-- `transactions(id, occurred_at, amount, direction 'expense|income|transfer', line_id null, debt_id null, income_stream_id null, note, source 'manual|voice|sms|MOMO_PASTE|MOMO_SHARE|MOMO_INBOX|MOMO_AUTO', raw_text null, status 'confirmed|draft', override_reason null)`
+- `transactions(id, occurred_at, amount, direction 'expense|income|transfer|savings', line_id null, savings_goal_id null, debt_id null, income_stream_id null, note, source 'manual|voice|sms|MOMO_PASTE|MOMO_SHARE|MOMO_INBOX|MOMO_AUTO', raw_text null, status 'confirmed|draft', override_reason null)`
 - `debts(id, creditor, original_amount, deadline null, income_stream_id null, note)`
-- `savings_goals(id, name, target_amount, due_date, include_kids_savings bool)`
-- `savings_commitments(id, goal_id, line_id, month, planned_amount, saved_amount null, saved_at null)`
+- `savings_goals(id, name, target_amount, due_date, line_id null, period_type null, start_month null, include_kids_savings bool)`
+- `savings_commitments(id, goal_id, line_id, month, planned_amount, saved_amount null, saved_at null, review_resolution null)`
 - `settings(id, key, value)` — summary time, thresholds, pace margin
 - `sync_state(table_name pk, last_pull_at)` (local only)
 - `outbox(id, table_name, row_id, op, created_at)` (local only)
@@ -335,7 +337,7 @@ Open data items for the owner to confirm (do not block the build; seed and let t
 7. **Savings** — add new savings, monthly and annual views, goal cards, "I have saved", gap analysis.
 8. **Debts** — balances, add at top, optional repay-from income stream, swipe to delete, reschedulable schedule, shared Record payment form with debt/source/date/note selection, payment history, status.
 9. **Loans** (Epic 10) — visual list with cap progress, add/edit loan, lending cap, detail with repayments and write-off, per-person summary.
-   10a. **Profile** — photo, personal details, email change, invite, password, sign-out.
+   10a. **Profile** — photo, personal details, email change, invite, password, sign-out, delete account (with confirmation warning that all data is permanently deleted and re-registering starts from scratch).
 10. **Settings** — account/profile, Appearance (bright / dark / schedule), Currency, sign-in/sync status, separate MoMo/morning/evening notification switches and times, existing thresholds, app lock, CSV export, seed reload.
 
 UX principles: one-handed use; large numbers; amounts always `120,000 CODE` (the chosen currency code); light and dark themes; no tables on phone; the most-used action (add) is always reachable in one tap.

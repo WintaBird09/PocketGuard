@@ -8,7 +8,12 @@ export type SyncSnapshot = {
 };
 
 export type SyncDependencies = {
-  push: () => Promise<{ error: string | null; retryAt: string | null }>;
+  push: () => Promise<{
+    sent: number;
+    remaining: number;
+    error: string | null;
+    retryAt: string | null;
+  }>;
   pull: () => Promise<{ error: string | null }>;
   pendingCount: () => number;
   now?: () => Date;
@@ -83,22 +88,25 @@ export function createSyncEngine(deps: SyncDependencies) {
   const runOnce = async () => {
     publish({ status: 'syncing', pending: readPending() });
     let pushed;
-    try {
-      pushed = await deps.push();
-    } catch (cause) {
-      publish({
-        status: 'error',
-        pending: readPending(),
-        error: cause instanceof Error ? cause.message : 'Unable to upload changes.',
-      });
-      scheduleRetry(null);
-      return false;
-    }
-    if (pushed.error) {
-      publish({ status: 'error', pending: readPending(), error: pushed.error });
-      scheduleRetry(pushed.retryAt);
-      return false;
-    }
+    do {
+      try {
+        pushed = await deps.push();
+      } catch (cause) {
+        publish({
+          status: 'error',
+          pending: readPending(),
+          error: cause instanceof Error ? cause.message : 'Unable to upload changes.',
+        });
+        scheduleRetry(null);
+        return false;
+      }
+      if (pushed.error) {
+        publish({ status: 'error', pending: readPending(), error: pushed.error });
+        scheduleRetry(pushed.retryAt);
+        return false;
+      }
+    } while (pushed.sent > 0 && pushed.remaining > 0 && enabled && online && !disposed);
+    if (!enabled || !online || disposed) return true;
     try {
       const pulled = await deps.pull();
       if (pulled.error) {
@@ -193,6 +201,14 @@ export function createSyncEngine(deps: SyncDependencies) {
       void syncNow();
     },
     syncNow,
+    async pause() {
+      enabled = false;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+      clearRetry();
+      if (running) await running;
+      clearRetry();
+    },
     dispose() {
       disposed = true;
       if (debounceTimer) clearTimeout(debounceTimer);

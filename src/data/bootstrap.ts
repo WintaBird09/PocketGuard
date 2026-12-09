@@ -3,6 +3,7 @@ import { runMigrations } from './db';
 import { ensureMiscLine } from './plan';
 import { settings } from './repos';
 import { loadPlanSep2026, SEED_MONTHLY_INCOME } from './seed';
+import { createLoan, type LoanInput } from './loans';
 
 type Statement = {
   run: (...values: (string | number | null)[]) => unknown;
@@ -214,10 +215,25 @@ export function beginOnboarding(db: DatabaseLike, householdId: string): void {
   }
 }
 
-export function completeOnboardingWithoutPlan(db: BootstrapDatabase, householdId: string): void {
+export function completeOnboardingWithoutPlan(db: DatabaseLike, householdId: string): void {
+  if (!isBootstrapDatabase(db)) {
+    throw new Error('Database does not support onboarding.');
+  }
   db.transaction(() => {
     ensureMiscLine(db, householdId);
     markOnboardingComplete(db, householdId);
+  })();
+}
+
+export function finishOnboarding(
+  db: DatabaseLike,
+  householdId: string,
+  pendingLoan?: LoanInput,
+): void {
+  if (!isBootstrapDatabase(db)) throw new Error('Database does not support onboarding.');
+  db.transaction(() => {
+    if (pendingLoan) createLoan(db, householdId, pendingLoan);
+    completeOnboardingWithoutPlan(db, householdId);
   })();
 }
 
@@ -243,11 +259,13 @@ export function bootstrapHousehold(db: BootstrapDatabase, loadPlan = true): stri
   const plan = loadPlanSep2026();
   const householdId = plan.household.id;
 
-  const created = db.transaction(() => {
+  const existingHouseholdId = db.transaction(() => {
     const existingHousehold = db
-      .prepare('SELECT id FROM households WHERE id = ? AND deleted_at IS NULL;')
-      .get(householdId);
-    if (existingHousehold) return false;
+      .prepare('SELECT id FROM households WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1;')
+      .get();
+    if (existingHousehold && typeof existingHousehold.id === 'string') {
+      return existingHousehold.id;
+    }
 
     const timestamp = new Date().toISOString();
     db.prepare(
@@ -264,10 +282,11 @@ export function bootstrapHousehold(db: BootstrapDatabase, loadPlan = true): stri
       timestamp,
     );
     appendOutbox(db, householdId, 'households', householdId, timestamp);
-    return true;
-  })() as boolean;
+    return null;
+  })() as string | null;
 
-  if (created && loadPlan) loadSeedPlan(db, householdId);
+  if (existingHouseholdId) return existingHouseholdId;
+  if (loadPlan) loadSeedPlan(db, householdId);
   return householdId;
 }
 

@@ -1,13 +1,22 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
 
-import { initializeLocalApp } from '../data/bootstrap';
+import {
+  beginOnboarding,
+  completeOnboardingWithoutPlan,
+  initializeLocalApp,
+  needsOnboarding,
+} from '../data/bootstrap';
+import { getActiveHouseholdId } from '../data/household';
+import { addIncomeStream, listIncomeStreams } from '../data/income';
 import { createLoan, listLoans, recordLoanRepayment } from '../data/loans';
+import { settings } from '../data/repos';
 
 import {
   ensureRemoteHouseholdMapping,
   householdMappingKey,
   readLocalHousehold,
+  repairOriginalHousehold,
 } from './householdBootstrap';
 
 const remoteHouseholdId = 'c3000000-0000-4000-8000-000000000003';
@@ -23,6 +32,11 @@ function createDatabaseWithRowsEverywhere() {
       (id, household_id, occurred_at, amount, direction, created_at, updated_at)
      VALUES ('transaction-existing', ?, ?, 1200, 'expense', ?, ?);`,
   ).run(local.householdId, timestamp, timestamp, timestamp);
+  addIncomeStream(db as never, local.householdId, { kind: 'salary' });
+  db.prepare(
+    `INSERT INTO momo_imports (id, household_id, source, parsed_json, raw_sms)
+     VALUES ('momo-existing', ?, 'sms', '{}', 'message');`,
+  ).run(local.householdId);
   db.prepare(
     `INSERT INTO settings (id, household_id, key, value, created_at, updated_at)
      VALUES ('setting-existing', ?, 'test-setting', 'value', ?, ?);`,
@@ -38,8 +52,10 @@ function createDatabaseWithRowsEverywhere() {
 const householdIdTables = [
   'households',
   'budget_lines',
+  'income_streams',
   'allocations',
   'transactions',
+  'momo_imports',
   'debts',
   'savings_goals',
   'savings_commitments',
@@ -80,6 +96,109 @@ function expectHouseholdReferences(
 }
 
 describe('authenticated household bootstrap', () => {
+  it('keeps onboarding data and completion when remote bootstrap finishes during setup', async () => {
+    const db = new Database(':memory:');
+    const { householdId } = initializeLocalApp(db as never, { loadPlan: false });
+    let release: (id: string) => void = () => {};
+    const bootstrap = ensureRemoteHouseholdMapping(db as never, userId, {
+      createHousehold: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+
+    beginOnboarding(db as never, householdId);
+    addIncomeStream(db as never, householdId, {
+      kind: 'salary',
+      recurring: { amount: 200000, day: 25, startMonth: '2026-12' },
+    });
+    completeOnboardingWithoutPlan(db as never, householdId);
+    release(remoteHouseholdId);
+    await bootstrap;
+
+    expect(getActiveHouseholdId(db as never)).toBe(remoteHouseholdId);
+    expect(needsOnboarding(db as never, remoteHouseholdId)).toBe(false);
+    expect(listIncomeStreams(db as never, remoteHouseholdId)).toMatchObject([
+      { kind: 'salary', recurringAmount: 200000 },
+    ]);
+    expect(initializeLocalApp(db as never, { loadPlan: false }).householdId).toBe(
+      remoteHouseholdId,
+    );
+    expect(db.prepare('SELECT COUNT(*) AS count FROM households').get()).toEqual({ count: 1 });
+    db.close();
+  });
+
+  it('recovers data written to the old household after a prior re-key', async () => {
+    const db = new Database(':memory:');
+    const { householdId } = initializeLocalApp(db as never, { loadPlan: false });
+    beginOnboarding(db as never, householdId);
+    const salary = addIncomeStream(db as never, householdId, { kind: 'salary' });
+    await ensureRemoteHouseholdMapping(db as never, userId, {
+      createHousehold: async () => remoteHouseholdId,
+    });
+    // Older versions moved the outbox entry but missed the income row.
+    db.prepare('UPDATE income_streams SET household_id = ? WHERE id = ?').run(
+      householdId,
+      salary.id,
+    );
+    settings.set(db as never, remoteHouseholdId, 'planned_income', 100);
+    settings.set(db as never, householdId, 'planned_income', 200);
+    db.prepare(
+      "UPDATE settings SET updated_at = '2026-01-01T00:00:00.000Z' WHERE household_id = ? AND key = 'planned_income'",
+    ).run(remoteHouseholdId);
+    db.prepare(
+      "UPDATE settings SET updated_at = '2026-01-02T00:00:00.000Z' WHERE household_id = ? AND key = 'planned_income'",
+    ).run(householdId);
+    addIncomeStream(db as never, householdId, { kind: 'business' });
+    completeOnboardingWithoutPlan(db as never, householdId);
+    db.prepare(`INSERT INTO households (id, household_id, name) VALUES (?, ?, 'Duplicate');`).run(
+      householdId,
+      householdId,
+    );
+    db.prepare(
+      `INSERT INTO outbox (id, household_id, table_name, row_id, op)
+      VALUES ('duplicate-household', ?, 'households', ?, 'create');`,
+    ).run(householdId, householdId);
+
+    repairOriginalHousehold(db as never, userId);
+    repairOriginalHousehold(db as never, userId);
+    expect(getActiveHouseholdId(db as never)).toBe(remoteHouseholdId);
+    expect(needsOnboarding(db as never, remoteHouseholdId)).toBe(false);
+    expect(listIncomeStreams(db as never, remoteHouseholdId)).toMatchObject([
+      { kind: 'salary' },
+      { kind: 'business' },
+    ]);
+    expect(settings.get(db as never, remoteHouseholdId, 'planned_income')).toBe('200');
+    expect(db.prepare('SELECT COUNT(*) AS count FROM households').get()).toEqual({ count: 1 });
+    expect(
+      db.prepare('SELECT COUNT(*) AS count FROM outbox WHERE household_id = ?').get(householdId),
+    ).toEqual({ count: 0 });
+    db.close();
+  });
+
+  it('leaves conflicting settings untouched instead of guessing during recovery', async () => {
+    const db = new Database(':memory:');
+    const { householdId } = initializeLocalApp(db as never, { loadPlan: false });
+    await ensureRemoteHouseholdMapping(db as never, userId, {
+      createHousehold: async () => remoteHouseholdId,
+    });
+    settings.set(db as never, remoteHouseholdId, 'planned_income', 100);
+    settings.set(db as never, householdId, 'planned_income', 200);
+    db.prepare(
+      "UPDATE settings SET updated_at = '2026-01-01T00:00:00.000Z' WHERE key = 'planned_income'",
+    ).run();
+
+    expect(() => repairOriginalHousehold(db as never, userId)).toThrow(
+      'Conflicting account settings',
+    );
+    expect(settings.get(db as never, householdId, 'planned_income')).toBe('200');
+    expect(settings.get(db as never, remoteHouseholdId, 'planned_income')).toBe('100');
+    expect(() =>
+      repairOriginalHousehold(db as never, 'b2000000-0000-4000-8000-000000000002'),
+    ).toThrow('different account');
+    db.close();
+  });
+
   it('re-keys every existing local table in one transaction and persists an idempotent mapping', async () => {
     const { db, local } = createDatabaseWithRowsEverywhere();
     const countsBefore = getTableCounts(db);

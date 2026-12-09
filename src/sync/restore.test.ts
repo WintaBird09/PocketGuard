@@ -65,6 +65,7 @@ function createRemoteSnapshot(): Partial<Record<PullTable, Record<string, unknow
         name: 'Family savings',
         target_amount: 200000,
         due_date: '2026-12-31',
+        line_id: lineId,
         include_kids_savings: false,
         device_id: null,
       }),
@@ -77,6 +78,7 @@ function createRemoteSnapshot(): Partial<Record<PullTable, Record<string, unknow
         planned_amount: 10000,
         saved_amount: 5000,
         saved_at: restoredAt,
+        review_resolution: '{"choice":"transactions","snapshot":"example"}',
         device_id: null,
       }),
     ],
@@ -155,6 +157,12 @@ describe('account restore pull', () => {
         .get(householdId);
       expect(count, `${table} restored row count`).toEqual({ count: expectedCount });
     }
+    expect(db.prepare('SELECT line_id FROM savings_goals;').get()).toEqual({
+      line_id: 'd4000000-0000-4000-8000-000000000004',
+    });
+    expect(db.prepare('SELECT review_resolution FROM savings_commitments;').get()).toEqual({
+      review_resolution: '{"choice":"transactions","snapshot":"example"}',
+    });
     expect(
       db.prepare('SELECT id, line_id, debt_id, deleted_at FROM transactions ORDER BY id;').all(),
     ).toEqual([

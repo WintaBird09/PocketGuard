@@ -1,4 +1,6 @@
 import type { DatabaseLike } from '@/src/data/db';
+import { settings } from '../data/repos';
+import { initialHouseholdId } from '../data/seed';
 
 export type LocalHousehold = {
   id: string;
@@ -46,8 +48,10 @@ export function householdMappingKey(localHouseholdId: string, userId: string): s
 
 const householdOwnedTables = [
   'budget_lines',
+  'income_streams',
   'allocations',
   'transactions',
+  'momo_imports',
   'debts',
   'savings_goals',
   'savings_commitments',
@@ -58,6 +62,98 @@ const householdOwnedTables = [
   'sync_state',
   'outbox',
 ] as const;
+
+// Earlier versions could keep writing to the original ID after it was re-keyed.
+export function repairOriginalHousehold(db: DatabaseLike, userId: string): void {
+  if (!db.prepare || !db.transaction) {
+    throw new Error('Database does not support household recovery.');
+  }
+  const prepare = db.prepare.bind(db);
+  const prefix = `remote-household:${userId}:`;
+  const foreignMapping = prepare(
+    `SELECT table_name FROM sync_state
+     WHERE table_name LIKE 'remote-household:%' AND substr(table_name, 1, ?) <> ?
+       AND deleted_at IS NULL LIMIT 1;`,
+  ).get(prefix.length, prefix);
+  if (foreignMapping) {
+    throw new Error('This local data belongs to a different account and cannot be recovered.');
+  }
+  const mappings = prepare(
+    `SELECT table_name, household_id FROM sync_state
+     WHERE substr(table_name, 1, ?) = ? AND deleted_at IS NULL;`,
+  ).all(prefix.length, prefix);
+  const canonical = mappings.filter(
+    (row) =>
+      typeof row.household_id === 'string' &&
+      row.table_name === householdMappingKey(row.household_id, userId) &&
+      isUuid(row.household_id),
+  );
+  if (canonical.length === 0) return;
+  if (canonical.length !== 1) throw new Error('Multiple account household mappings need review.');
+  const remoteHouseholdId = String(canonical[0].household_id);
+  if (
+    !prepare('SELECT id FROM households WHERE id = ? AND deleted_at IS NULL;').get(
+      remoteHouseholdId,
+    )
+  ) {
+    throw new Error('The linked household is missing from this device.');
+  }
+  const anotherHousehold = prepare(
+    'SELECT id FROM households WHERE id NOT IN (?, ?) AND deleted_at IS NULL LIMIT 1;',
+  ).get(initialHouseholdId, remoteHouseholdId);
+  if (anotherHousehold) throw new Error('Multiple local households need review before recovery.');
+
+  db.transaction(() => {
+    const sourceSettings = prepare(
+      `SELECT id, key, value, updated_at, deleted_at FROM settings
+       WHERE household_id = ? ORDER BY updated_at, id;`,
+    ).all(initialHouseholdId);
+    for (const source of sourceSettings) {
+      if (typeof source.id !== 'string' || typeof source.key !== 'string') {
+        throw new Error('Unable to recover an invalid account setting.');
+      }
+      const target = source.deleted_at
+        ? undefined
+        : prepare(
+            `SELECT id, value, updated_at FROM settings
+             WHERE household_id = ? AND key = ? AND deleted_at IS NULL
+             ORDER BY updated_at DESC LIMIT 1;`,
+          ).get(remoteHouseholdId, source.key);
+      if (!target) {
+        prepare('UPDATE settings SET household_id = ? WHERE id = ?;').run(
+          remoteHouseholdId,
+          source.id,
+        );
+        continue;
+      }
+      const sourceTime = Date.parse(String(source.updated_at));
+      const targetTime = Date.parse(String(target.updated_at));
+      if (!Number.isFinite(sourceTime) || !Number.isFinite(targetTime)) {
+        throw new Error('Unable to determine which account setting is newer.');
+      }
+      if (sourceTime === targetTime && source.value !== target.value) {
+        throw new Error('Conflicting account settings need review before recovery.');
+      }
+      if (sourceTime > targetTime && source.value !== target.value) {
+        settings.set(db, remoteHouseholdId, source.key, String(source.value ?? ''));
+      }
+      prepare("DELETE FROM outbox WHERE table_name = 'settings' AND row_id = ?;").run(source.id);
+      prepare('DELETE FROM settings WHERE id = ?;').run(source.id);
+    }
+
+    prepare("DELETE FROM outbox WHERE table_name = 'households' AND row_id = ?;").run(
+      initialHouseholdId,
+    );
+    for (const table of householdOwnedTables) {
+      if (table === 'settings') continue;
+      prepare(`UPDATE ${table} SET household_id = ? WHERE household_id = ?;`).run(
+        remoteHouseholdId,
+        initialHouseholdId,
+      );
+    }
+    prepare('DELETE FROM households WHERE id = ?;').run(initialHouseholdId);
+  })();
+}
 
 export async function ensureRemoteHouseholdMapping(
   db: DatabaseLike,

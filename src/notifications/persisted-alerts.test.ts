@@ -230,10 +230,45 @@ describe('persisted notification refresh flow', () => {
       direction: 'expense',
       debt_id: 'debt',
     });
+
     expect(getPersistedSavingsAndDebtReminders(db as never, now)).toEqual([]);
     await reschedule(getPersistedSavingsAndDebtReminders(db as never, now), now);
     expect(requests).toEqual([]);
     expect(reminderAdapter.cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a savings reminder for partial transactions and stops it when the target is met', () => {
+    db = new Database(':memory:');
+    runMigrations(db as never);
+    db.prepare(
+      `INSERT INTO households (id, household_id, name) VALUES ('household-1', 'household-1', 'Personal');`,
+    ).run();
+    db.prepare(
+      `INSERT INTO budget_lines (id, household_id, name, kind) VALUES ('savings-line', 'household-1', 'Fund', 'savings');`,
+    ).run();
+    db.prepare(
+      `INSERT INTO savings_goals (id, household_id, name, target_amount, due_date)
+       VALUES ('goal', 'household-1', 'Fund', 10000, '2026-12-31');`,
+    ).run();
+    db.prepare(
+      `INSERT INTO savings_commitments (id, household_id, goal_id, line_id, month, planned_amount)
+       VALUES ('commitment', 'household-1', 'goal', 'savings-line', '2026-10', 5000);`,
+    ).run();
+    transactions.add(db as never, 'household-1', {
+      occurred_at: '2026-10-24T12:00:00Z',
+      amount: 3000,
+      direction: 'expense',
+      line_id: 'savings-line',
+    });
+    const now = new Date('2026-10-24T12:00:00Z');
+    expect(getPersistedSavingsAndDebtReminders(db as never, now)[0].body).toContain('2,000');
+    transactions.add(db as never, 'household-1', {
+      occurred_at: '2026-10-25T12:00:00Z',
+      amount: 2000,
+      direction: 'expense',
+      line_id: 'savings-line',
+    });
+    expect(getPersistedSavingsAndDebtReminders(db as never, now)).toEqual([]);
   });
 
   it('uses deterministic overdue IDs and leaves one scheduled reminder per item and day after refresh', async () => {

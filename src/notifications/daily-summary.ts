@@ -6,6 +6,7 @@ import type { Alert } from '../domain/alerts';
 
 import { getNextNotificationTime, parseDailySummaryTime } from './scheduler';
 import { getCurrencyCode } from '../domain/currency';
+import { getSavingsPlanner } from '../data/savings';
 
 export const dailySummarySettingKey = 'daily_summary_time';
 export const defaultDailySummaryTime = '20:00';
@@ -108,7 +109,8 @@ export function getPersistedDailySummary(db: DatabaseLike, now = effectiveNow())
   const { start, end, day } = localDayRange(now, timeZone);
   const transactions = database
     .prepare?.(
-      `SELECT t.amount, t.direction, t.line_id, bl.name AS line_name
+      `SELECT t.amount, CASE WHEN t.direction = 'expense' AND bl.kind = 'savings'
+         THEN 'savings' ELSE t.direction END AS direction, t.line_id, bl.name AS line_name
        FROM transactions t
        LEFT JOIN budget_lines bl ON bl.id = t.line_id AND bl.household_id = t.household_id
          AND bl.deleted_at IS NULL
@@ -167,27 +169,19 @@ export function getPersistedDailySummary(db: DatabaseLike, now = effectiveNow())
     original_amount: number;
     paid: number;
   }[];
-  const dueGoals = database
-    .prepare?.(
-      `SELECT sg.name, sg.target_amount,
-         COALESCE(SUM(sc.saved_amount), 0) AS saved
-       FROM savings_goals sg
-       LEFT JOIN savings_commitments sc ON sc.goal_id = sg.id
-         AND sc.household_id = sg.household_id AND sc.deleted_at IS NULL
-       WHERE sg.household_id = ? AND sg.due_date = ? AND sg.deleted_at IS NULL
-       GROUP BY sg.id;`,
-    )
-    .all(householdId, tomorrowKey) as {
-    name: string;
-    target_amount: number;
-    saved: number;
-  }[];
+  const savingsMonth = monthKeyForDate(now, timeZone);
+  const dueGoals = getSavingsPlanner(
+    database,
+    householdId,
+    Number(savingsMonth.slice(0, 4)),
+    savingsMonth,
+  ).goals.filter((goal) => goal.dueDate === tomorrowKey);
   const dueItems = [
     ...dueDebts
       .filter((debt) => Number(debt.paid) < Number(debt.original_amount))
       .map((debt) => `${debt.creditor} debt`),
     ...dueGoals
-      .filter((goal) => Number(goal.saved) < Number(goal.target_amount))
+      .filter((goal) => goal.saved < goal.target)
       .map((goal) => `${goal.name} savings goal`),
   ];
 
