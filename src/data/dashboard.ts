@@ -86,10 +86,14 @@ export function getHomeDashboardSnapshot(
     )
     .all(householdId, monthKey) as unknown as TransactionRow[];
 
-  const totals = sumTransactionTotals(transactionRows.filter(
-    (row): row is TransactionRow & { direction: 'expense' | 'income' | 'transfer' } => row.direction !== 'savings',
-  ));
-  const monthlySavings = transactionRows.filter((row) => row.direction === 'savings')
+  const totals = sumTransactionTotals(
+    transactionRows.filter(
+      (row): row is TransactionRow & { direction: 'expense' | 'income' | 'transfer' } =>
+        row.direction !== 'savings',
+    ),
+  );
+  const monthlySavings = transactionRows
+    .filter((row) => row.direction === 'savings')
     .reduce((sum, row) => sum + Number(row.amount), 0);
   const spentByLine = new Map<string, number>();
   const paidByDebt = new Map<string, number>();

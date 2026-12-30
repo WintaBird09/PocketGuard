@@ -140,7 +140,8 @@ export function HomeCarousel({ dashboard, savings, month, owedToYou, expectedInc
             savings.goals.map((savingsGoal) => {
               const yearMonths = savingsGoal.months.filter((item) =>
                 savingsGoal.periodType === 'year' && savingsGoal.startMonth
-                  ? item.month >= savingsGoal.startMonth && item.month <= savingsGoal.dueDate.slice(0, 7)
+                  ? item.month >= savingsGoal.startMonth &&
+                    item.month <= savingsGoal.dueDate.slice(0, 7)
                   : item.month.startsWith(month.slice(0, 4)),
               );
               const goal = goalPeriodView(period, {
@@ -259,7 +260,9 @@ export function HomeCarousel({ dashboard, savings, month, owedToYou, expectedInc
             >
               {formatXAF(summary.remaining)}
             </Text>
-            <Text className="text-sm text-slate-300">left after spending and savings this month</Text>
+            <Text className="text-sm text-slate-300">
+              left after spending and savings this month
+            </Text>
             <View className="mt-4 gap-3">
               <View>
                 <View className="flex-row justify-between">

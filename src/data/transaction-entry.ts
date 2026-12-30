@@ -150,12 +150,22 @@ export type ExpenseSubmission =
 export type ExpenseOverride = { reason: string; authenticated: boolean };
 
 export function validateSavingsGoal(
-  db: DatabaseLike, householdId: string, goalId: string, lineId: string, month: string,
+  db: DatabaseLike,
+  householdId: string,
+  goalId: string,
+  lineId: string,
+  month: string,
 ): void {
   const line = listExpenseLines(db, householdId, month).find((item) => item.id === lineId);
-  const goal = getSavingsPlanner(db, householdId, Number(month.slice(0, 4)), month)
-    .goals.find((item) => item.id === goalId);
-  if (!goal || goal.lineIds.length !== 1 || goal.lineIds[0] !== lineId || line?.kind !== 'savings') {
+  const goal = getSavingsPlanner(db, householdId, Number(month.slice(0, 4)), month).goals.find(
+    (item) => item.id === goalId,
+  );
+  if (
+    !goal ||
+    goal.lineIds.length !== 1 ||
+    goal.lineIds[0] !== lineId ||
+    line?.kind !== 'savings'
+  ) {
     throw new Error('Choose a savings goal with a unique active savings category.');
   }
 }
@@ -169,7 +179,9 @@ export function submitExpense(
   override?: ExpenseOverride,
 ): ExpenseSubmission {
   const review = getExpenseReview(db, householdId, draft);
-  const line = listExpenseLines(db, householdId, review.month).find((item) => item.id === draft.lineId);
+  const line = listExpenseLines(db, householdId, review.month).find(
+    (item) => item.id === draft.lineId,
+  );
   if (draft.savingsGoalId) {
     validateSavingsGoal(db, householdId, draft.savingsGoalId, draft.lineId, review.month);
   } else if (line?.kind === 'savings') {

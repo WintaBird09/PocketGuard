@@ -89,20 +89,31 @@ export function BudgetLineForm({
   const [savingsType, setSavingsType] = useState<'month' | 'year'>('month');
   const [savingsGoalId, setSavingsGoalId] = useState<string | null>(null);
 
-  const chosenGoal = kind === 'savings' ? savingsGoals.find((goal) => goal.id === savingsGoalId) : undefined;
-  const duplicate = kind === 'savings' && !chosenGoal && name.trim()
-    ? savingsGoals.find((goal) => goal.name.trim().toLowerCase() === name.trim().toLowerCase())
-    : undefined;
+  const chosenGoal =
+    kind === 'savings' ? savingsGoals.find((goal) => goal.id === savingsGoalId) : undefined;
+  const duplicate =
+    kind === 'savings' && !chosenGoal && name.trim()
+      ? savingsGoals.find((goal) => goal.name.trim().toLowerCase() === name.trim().toLowerCase())
+      : undefined;
   const choices = sources.filter((source) => source.streamId !== null);
   const selected = choices.find((source) => source.streamId === streamId) ?? null;
   const cleaned = amountText.replace(/[\s,]/g, '');
   const amount = cleaned === '' ? 0 : Number(cleaned);
-  const amountValid = Number.isSafeInteger(amount) && amount >= 0 &&
-    (kind !== 'savings' || Boolean(chosenGoal) || savingsType !== 'year' || Number.isSafeInteger(amount * 12));
-  const nameError = submitted && !chosenGoal && name.trim() === '' ? 'Enter a name for the budget line.' : null;
+  const amountValid =
+    Number.isSafeInteger(amount) &&
+    amount >= 0 &&
+    (kind !== 'savings' ||
+      Boolean(chosenGoal) ||
+      savingsType !== 'year' ||
+      Number.isSafeInteger(amount * 12));
+  const nameError =
+    submitted && !chosenGoal && name.trim() === '' ? 'Enter a name for the budget line.' : null;
   const amountError = !amountValid ? 'Enter a whole amount, 0 or more.' : null;
   const projection = amountValid
-    ? projectSourceBalance(choices, chosenGoal ?? null, { planned: amount, incomeStreamId: streamId })
+    ? projectSourceBalance(choices, chosenGoal ?? null, {
+        planned: amount,
+        incomeStreamId: streamId,
+      })
     : null;
   const over = projection !== null && projection.left < 0;
 
@@ -113,16 +124,18 @@ export function BudgetLineForm({
         Planned for {monthLabel(month)}. Fields marked * are required.
       </Text>
 
-      {!chosenGoal ? <Field label="Line name" required error={nameError}>
-        <TextInput
-          accessibilityLabel="New line name"
-          placeholder="e.g. Groceries"
-          placeholderTextColor="#94a3b8"
-          value={name}
-          onChangeText={setName}
-          className={`${inputClass} ${nameError ? 'border-red-400' : 'border-slate-200 dark:border-slate-700'}`}
-        />
-      </Field> : null}
+      {!chosenGoal ? (
+        <Field label="Line name" required error={nameError}>
+          <TextInput
+            accessibilityLabel="New line name"
+            placeholder="e.g. Groceries"
+            placeholderTextColor="#94a3b8"
+            value={name}
+            onChangeText={setName}
+            className={`${inputClass} ${nameError ? 'border-red-400' : 'border-slate-200 dark:border-slate-700'}`}
+          />
+        </Field>
+      ) : null}
 
       <Field label="Category" hint="Running and miscellaneous lines default to a hard cap.">
         <View className="flex-row flex-wrap gap-2">
@@ -157,13 +170,18 @@ export function BudgetLineForm({
           {duplicate ? (
             <View className="mt-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-900/30">
               <Text className="text-sm text-amber-900 dark:text-amber-200">
-                A goal named {duplicate.name} already exists. Use it instead of creating a duplicate.
+                A goal named {duplicate.name} already exists. Use it instead of creating a
+                duplicate.
               </Text>
-              <Chip label={`Use ${duplicate.name}`} active={false} onPress={() => {
-                setSavingsGoalId(duplicate.id);
-                setAmountText(String(duplicate.planned));
-                setStreamId(duplicate.incomeStreamId);
-              }} />
+              <Chip
+                label={`Use ${duplicate.name}`}
+                active={false}
+                onPress={() => {
+                  setSavingsGoalId(duplicate.id);
+                  setAmountText(String(duplicate.planned));
+                  setStreamId(duplicate.incomeStreamId);
+                }}
+              />
             </View>
           ) : null}
           {chosenGoal && !chosenGoal.lineId ? (
@@ -329,7 +347,12 @@ export function BudgetLineForm({
         <View className="flex-1">
           <Button
             label="Save line"
-            disabled={!amountValid || Boolean(duplicate) || Boolean(chosenGoal && !chosenGoal.lineId) || (kind === 'savings' && !chosenGoal && amount <= 0)}
+            disabled={
+              !amountValid ||
+              Boolean(duplicate) ||
+              Boolean(chosenGoal && !chosenGoal.lineId) ||
+              (kind === 'savings' && !chosenGoal && amount <= 0)
+            }
             onPress={() => {
               setSubmitted(true);
               if ((!chosenGoal && name.trim() === '') || !amountValid || duplicate) return;

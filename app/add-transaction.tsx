@@ -65,9 +65,9 @@ export default function AddTransactionScreen() {
   const [selectedLineId, setSelectedLineId] = useState(params.savingsLineId ?? '');
   const [selectedIncomeStreamId, setSelectedIncomeStreamId] = useState('');
   const [amountInput, setAmountInput] = useState(params.momoAmount ?? '');
-  const [direction, setDirection] = useState<'expense' | 'savings' | 'income' | 'loan' | 'loan_repayment'>(
-    params.momoAction === 'RECEIVED' ? 'income' : params.savingsLineId ? 'savings' : 'expense',
-  );
+  const [direction, setDirection] = useState<
+    'expense' | 'savings' | 'income' | 'loan' | 'loan_repayment'
+  >(params.momoAction === 'RECEIVED' ? 'income' : params.savingsLineId ? 'savings' : 'expense');
   const [entrySource, setEntrySource] = useState<'MANUAL' | 'VOICE'>(
     params.source === 'VOICE' ? 'VOICE' : 'MANUAL',
   );
@@ -155,19 +155,32 @@ export default function AddTransactionScreen() {
         }
         const month = monthKeyForDate(new Date(`${occurredOn}T12:00:00`), 'Africa/Douala');
         const lineOptions = listExpenseLines(db, household.id, month);
-        if (params.savingsLineId && !lineOptions.some((line) => line.id === params.savingsLineId && line.kind === 'savings')) {
-          throw new Error('This savings category is not available. Link an active category to the goal first.');
+        if (
+          params.savingsLineId &&
+          !lineOptions.some((line) => line.id === params.savingsLineId && line.kind === 'savings')
+        ) {
+          throw new Error(
+            'This savings category is not available. Link an active category to the goal first.',
+          );
         }
         const streams = listIncomeStreams(db, household.id);
-        const savingsGoals = getSavingsPlanner(db, household.id, Number(month.slice(0, 4)), month).goals;
+        const savingsGoals = getSavingsPlanner(
+          db,
+          household.id,
+          Number(month.slice(0, 4)),
+          month,
+        ).goals;
         if (!active) return;
         setDatabase(db);
         setHouseholdId(household.id);
         setLines(lineOptions);
         setGoals(savingsGoals);
         if (params.savingsLineId) {
-          const matchingGoal = savingsGoals.find((goal) => goal.lineIds.length === 1 && goal.lineIds[0] === params.savingsLineId);
-          if (!matchingGoal) throw new Error('This category is not uniquely linked to a savings goal.');
+          const matchingGoal = savingsGoals.find(
+            (goal) => goal.lineIds.length === 1 && goal.lineIds[0] === params.savingsLineId,
+          );
+          if (!matchingGoal)
+            throw new Error('This category is not uniquely linked to a savings goal.');
           setSelectedGoalId(matchingGoal.id);
         }
         const suggestedLineId = matchLine(
@@ -366,7 +379,11 @@ export default function AddTransactionScreen() {
           },
         ]
       : [
-          { value: 'expense' as const, label: 'Spending', icon: 'arrow-up-circle-outline' as const },
+          {
+            value: 'expense' as const,
+            label: 'Spending',
+            icon: 'arrow-up-circle-outline' as const,
+          },
           { value: 'savings' as const, label: 'Savings', icon: 'wallet-outline' as const },
           { value: 'income' as const, label: 'Income', icon: 'arrow-down-circle-outline' as const },
         ];
@@ -652,7 +669,10 @@ export default function AddTransactionScreen() {
             </Text>
             {momoImport.item.fee > 0 ? (
               <Text className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                Fee: {formatXAF(momoImport.item.fee)}. {direction === 'savings' ? 'Recorded separately as spending.' : 'Included in the recorded expense total.'}
+                Fee: {formatXAF(momoImport.item.fee)}.{' '}
+                {direction === 'savings'
+                  ? 'Recorded separately as spending.'
+                  : 'Included in the recorded expense total.'}
               </Text>
             ) : null}
             {!momoImport.item.recognized ? (
@@ -682,25 +702,43 @@ export default function AddTransactionScreen() {
 
         {direction === 'savings' ? (
           <View className="mt-4">
-            <Text className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-200">Savings goal</Text>
-            {goals.filter((goal) => goal.lineIds.length === 1 && lines.some((line) => line.id === goal.lineIds[0] && line.kind === 'savings')).map((goal) => (
-              <Pressable
-                key={goal.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected: selectedGoalId === goal.id }}
-                onPress={() => {
-                  setSelectedGoalId(goal.id);
-                  setSelectedLineId(goal.lineIds[0]);
-                  setSelectedIncomeStreamId(lines.find((line) => line.id === goal.lineIds[0])?.incomeStreamId ?? '');
-                  resetChecks();
-                }}
-                className={`mb-2 min-h-12 justify-center rounded-xl border px-4 ${selectedGoalId === goal.id ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-900/30' : 'border-slate-200 dark:border-slate-700'}`}
-              >
-                <Text className="font-semibold text-slate-900 dark:text-slate-100">{goal.name}</Text>
-              </Pressable>
-            ))}
-            {goals.every((goal) => goal.lineIds.length !== 1 || !lines.some((line) => line.id === goal.lineIds[0] && line.kind === 'savings')) ? (
-              <Text className="text-sm text-slate-500 dark:text-slate-400">Create a savings goal with an active, unshared category first.</Text>
+            <Text className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-200">
+              Savings goal
+            </Text>
+            {goals
+              .filter(
+                (goal) =>
+                  goal.lineIds.length === 1 &&
+                  lines.some((line) => line.id === goal.lineIds[0] && line.kind === 'savings'),
+              )
+              .map((goal) => (
+                <Pressable
+                  key={goal.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedGoalId === goal.id }}
+                  onPress={() => {
+                    setSelectedGoalId(goal.id);
+                    setSelectedLineId(goal.lineIds[0]);
+                    setSelectedIncomeStreamId(
+                      lines.find((line) => line.id === goal.lineIds[0])?.incomeStreamId ?? '',
+                    );
+                    resetChecks();
+                  }}
+                  className={`mb-2 min-h-12 justify-center rounded-xl border px-4 ${selectedGoalId === goal.id ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-900/30' : 'border-slate-200 dark:border-slate-700'}`}
+                >
+                  <Text className="font-semibold text-slate-900 dark:text-slate-100">
+                    {goal.name}
+                  </Text>
+                </Pressable>
+              ))}
+            {goals.every(
+              (goal) =>
+                goal.lineIds.length !== 1 ||
+                !lines.some((line) => line.id === goal.lineIds[0] && line.kind === 'savings'),
+            ) ? (
+              <Text className="text-sm text-slate-500 dark:text-slate-400">
+                Create a savings goal with an active, unshared category first.
+              </Text>
             ) : null}
           </View>
         ) : null}
@@ -851,7 +889,8 @@ export default function AddTransactionScreen() {
                 {review.result.status}: {review.result.reason}
               </Text>
               <Text className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                {formatXAF(review.spent)} {direction === 'savings' ? 'saved' : 'spent'} of {formatXAF(review.planned)} planned.
+                {formatXAF(review.spent)} {direction === 'savings' ? 'saved' : 'spent'} of{' '}
+                {formatXAF(review.planned)} planned.
               </Text>
               <Text className="mt-1 text-sm text-slate-600 dark:text-slate-300">
                 Remaining after this entry: {formatXAF(review.result.remainingAfter)}

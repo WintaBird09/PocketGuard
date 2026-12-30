@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform } from 'react-native';
 
 import { useAppTheme } from '@/src/ui/ThemeProvider';
 
@@ -21,7 +22,11 @@ export default function TabsLayout() {
           borderTopWidth: 1,
           borderTopColor: dark ? '#334155' : '#e2e8f0',
           backgroundColor: dark ? '#0f172a' : '#ffffff',
+          ...(Platform.OS === 'web' ? { position: 'absolute', left: 0, right: 0, bottom: 0 } : {}),
         },
+        ...(Platform.OS === 'web'
+          ? { tabBarLabelStyle: { fontSize: 13 }, tabBarItemStyle: { maxWidth: 160 } }
+          : {}),
       }}
     >
       <Tabs.Screen

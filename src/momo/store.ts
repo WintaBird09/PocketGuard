@@ -132,7 +132,13 @@ export function confirmMomoImport(
     }
     if (values.direction === 'savings') {
       if (!values.savingsGoalId || !values.lineId) throw new Error('Choose a savings goal.');
-      validateSavingsGoal(db, householdId, values.savingsGoalId, values.lineId, values.occurredAt.slice(0, 7));
+      validateSavingsGoal(
+        db,
+        householdId,
+        values.savingsGoalId,
+        values.lineId,
+        values.occurredAt.slice(0, 7),
+      );
     }
     if (values.direction === 'loan') {
       createLoan(db, householdId, {
@@ -163,13 +169,17 @@ export function confirmMomoImport(
     const transaction = transactions.add(db, householdId, {
       occurred_at: values.occurredAt,
       amount:
-        values.direction === 'income' || values.direction === 'loan_repayment' || values.direction === 'savings'
+        values.direction === 'income' ||
+        values.direction === 'loan_repayment' ||
+        values.direction === 'savings'
           ? values.amount
           : values.amount + (values.fee ?? item.item.fee),
       direction:
         values.direction === 'income' || values.direction === 'loan_repayment'
           ? 'income'
-          : values.direction === 'savings' ? 'savings' : 'expense',
+          : values.direction === 'savings'
+            ? 'savings'
+            : 'expense',
       savings_goal_id: values.direction === 'savings' ? values.savingsGoalId : null,
       line_id:
         values.direction === 'income' || values.direction === 'loan_repayment'

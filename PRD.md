@@ -1,6 +1,6 @@
 # PRD — Pocket Guard (working title): Offline-first Personal Budget Enforcer
 
-**Owner:** Hope Chenui · **Status:** Draft v1 · **Last updated:** 2026-11-11
+**Owner:** Hope Chenui · **Status:** Draft v1 · **Last updated:** 2026-12-30
 **Audience:** AI coding agents (Claude Code, Cursor) and the owner. Read this fully before writing code. Build order lives in `TASKS.md`.
 
 ## Implementation conventions (locked in)
@@ -46,7 +46,9 @@ MTN MoMo SMS capture and smart local notifications are implemented for Android. 
 ### Non-goals for MVP
 
 - No reading or processing of personal SMS. On Android, the owner may explicitly enable MTN MoMo sender-only capture (default sender `MobileMoney`); all SMS parsing is on-device, other senders are ignored, and raw SMS is never synced. WhatsApp reading is not planned; the Loans reminder (FR-L2) only opens a pre-filled WhatsApp link.
-- No web app / Next.js, no admin backend, no billing (Phase 3).
+- Web: an installable Expo PWA is now supported as a companion to Android; it reuses the app and
+  Supabase. No separate Next.js app, admin backend, or billing (Phase 3). Android SMS capture and
+  native notifications remain Android-only; browser speech and installation depend on browser support.
 - No iOS build (code stays cross-platform, but only Android is tested).
 - No bank/MoMo API integration; the app cannot move money or block a MoMo payment.
 - No multi-currency. XAF only.

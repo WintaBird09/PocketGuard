@@ -205,7 +205,12 @@ export function getSavingsPlanner(
          AND deleted_at IS NULL AND (line_id IS NOT NULL OR savings_goal_id IS NOT NULL)
        ORDER BY occurred_at, amount, id;`,
     )
-    .all(householdId) as { line_id: string | null; savings_goal_id: string | null; occurred_at: string; amount: number }[];
+    .all(householdId) as {
+    line_id: string | null;
+    savings_goal_id: string | null;
+    occurred_at: string;
+    amount: number;
+  }[];
   const goalLines = new Map(
     goalRows.map((goal) => [
       goal.id,
@@ -255,7 +260,8 @@ export function getSavingsPlanner(
         );
         const transactionAmount = monthPayments.reduce((sum, row) => sum + Number(row.amount), 0);
         const snapshot =
-          manualRows.length && (monthPayments.length || manualRows.some((row) => row.review_resolution))
+          manualRows.length &&
+          (monthPayments.length || manualRows.some((row) => row.review_resolution))
             ? JSON.stringify({
                 manual: manualRows
                   .map((row) => [row.saved_amount, new Date(row.saved_at!).toISOString()])
@@ -275,7 +281,9 @@ export function getSavingsPlanner(
             };
             if (
               review.snapshot === snapshot &&
-              (review.choice === 'manual' || review.choice === 'transactions' || review.choice === 'both')
+              (review.choice === 'manual' ||
+                review.choice === 'transactions' ||
+                review.choice === 'both')
             ) {
               choices.add(review.choice);
             }
@@ -310,10 +318,15 @@ export function getSavingsPlanner(
       dueDate: goal.due_date,
       periodType: goal.period_type,
       startMonth: goal.start_month,
-      periodSaved: goal.period_type && goal.start_month
-        ? months.filter((item) => item.month >= goal.start_month! && item.month <= goal.due_date.slice(0, 7))
-          .reduce((sum, item) => sum + item.saved, 0)
-        : months.reduce((sum, item) => sum + item.saved, 0),
+      periodSaved:
+        goal.period_type && goal.start_month
+          ? months
+              .filter(
+                (item) =>
+                  item.month >= goal.start_month! && item.month <= goal.due_date.slice(0, 7),
+              )
+              .reduce((sum, item) => sum + item.saved, 0)
+          : months.reduce((sum, item) => sum + item.saved, 0),
       saved: months.reduce((sum, item) => sum + item.saved, 0),
       planned: commitments.reduce((n, c) => n + c.plannedAmount, 0),
       monthlyAmount: commitments[0]?.plannedAmount ?? 0,
@@ -321,9 +334,14 @@ export function getSavingsPlanner(
         .filter((c) => c.month === currentMonth)
         .reduce((n, c) => n + c.plannedAmount, 0),
       overdueMonths: months
-        .filter((item) => item.month < currentMonth && item.saved < item.planned &&
-          (!goal.period_type || !goal.start_month ||
-            (item.month >= goal.start_month && item.month <= goal.due_date.slice(0, 7))))
+        .filter(
+          (item) =>
+            item.month < currentMonth &&
+            item.saved < item.planned &&
+            (!goal.period_type ||
+              !goal.start_month ||
+              (item.month >= goal.start_month && item.month <= goal.due_date.slice(0, 7))),
+        )
         .map((item) => item.month),
       commitments,
       months,
@@ -469,13 +487,19 @@ export function addSavingsGoalForPeriod(
   const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const target = draft.monthlyAmount * (draft.periodType === 'year' ? 12 : 1);
   assertWholeAmount(target);
-  return addSavingsGoal(db, householdId, {
-    name: draft.name,
-    target,
-    monthlyAmount: draft.monthlyAmount,
-    dueDate: `${endMonth}-${String(day).padStart(2, '0')}`,
-    periodType: draft.periodType,
-  }, startMonth, incomeStreamId);
+  return addSavingsGoal(
+    db,
+    householdId,
+    {
+      name: draft.name,
+      target,
+      monthlyAmount: draft.monthlyAmount,
+      dueDate: `${endMonth}-${String(day).padStart(2, '0')}`,
+      periodType: draft.periodType,
+    },
+    startMonth,
+    incomeStreamId,
+  );
 }
 
 // Creates a goal and plans monthly commitments through the due month. A zero monthly amount
@@ -522,8 +546,18 @@ export function addSavingsGoal(
     prepare(
       `INSERT INTO savings_goals (id, household_id, name, target_amount, due_date, line_id, period_type, start_month, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-    ).run(goalId, householdId, name, draft.target, draft.dueDate, lineId,
-      draft.periodType ?? null, draft.periodType ? startMonth : null, now, now);
+    ).run(
+      goalId,
+      householdId,
+      name,
+      draft.target,
+      draft.dueDate,
+      lineId,
+      draft.periodType ?? null,
+      draft.periodType ? startMonth : null,
+      now,
+      now,
+    );
     appendOutboxEntry(db, householdId, 'savings_goals', goalId, 'create');
 
     let remaining = draft.target;
@@ -567,9 +601,11 @@ export function deleteSavingsGoal(db: DatabaseLike, householdId: string, goalId:
          )));`,
     ).all(householdId, goalId, goalId, householdId, goalId, householdId);
     const latestDay = transactions.reduce<string | null>((latest, row) => {
-      if (typeof row.occurred_at !== 'string') throw new Error('A savings transaction has an invalid date.');
+      if (typeof row.occurred_at !== 'string')
+        throw new Error('A savings transaction has an invalid date.');
       const date = new Date(row.occurred_at);
-      if (!Number.isFinite(date.getTime())) throw new Error('A savings transaction has an invalid date.');
+      if (!Number.isFinite(date.getTime()))
+        throw new Error('A savings transaction has an invalid date.');
       const day = localDateString(date);
       return !latest || day > latest ? day : latest;
     }, null);
@@ -578,7 +614,9 @@ export function deleteSavingsGoal(db: DatabaseLike, householdId: string, goalId:
       unlock.setUTCDate(unlock.getUTCDate() + 30);
       const unlockDay = unlock.toISOString().slice(0, 10);
       if (localDateString(effectiveNow()) < unlockDay) {
-        throw new Error(`This goal can be deleted from ${unlockDay}, 30 days after its latest transaction. Deleted transactions also count.`);
+        throw new Error(
+          `This goal can be deleted from ${unlockDay}, 30 days after its latest transaction. Deleted transactions also count.`,
+        );
       }
     }
     const now = new Date().toISOString();

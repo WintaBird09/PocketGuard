@@ -22,5 +22,5 @@
     }
   },
   "extends": "./node_modules/expo/tsconfig.base.json",
-  "exclude": ["supabase/functions/parse-expense/index.ts"]
+  "exclude": ["supabase/functions/parse-expense/index.ts", "dist", "web-build", ".expo"]
 }

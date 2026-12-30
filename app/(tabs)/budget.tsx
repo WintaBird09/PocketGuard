@@ -17,7 +17,11 @@ import {
   type LineKind,
 } from '@/src/data/plan';
 import { buildFundingBreakdown, planAutoAssign, projectSourceBalance } from '@/src/data/funding';
-import { addSavingsGoalForPeriod, getSavingsPlanner, setSavingsMonthTarget } from '@/src/data/savings';
+import {
+  addSavingsGoalForPeriod,
+  getSavingsPlanner,
+  setSavingsMonthTarget,
+} from '@/src/data/savings';
 import { inTransaction } from '@/src/data/household';
 import { getIncomeMonth, listIncomeStreams } from '@/src/data/income';
 import { effectiveNow, monthKeyForDate } from '@/src/domain/dates';
@@ -265,7 +269,14 @@ export default function BudgetScreen() {
                   if (!goal?.lineId) throw new Error('Link this goal to a savings category first.');
                   const lineId = goal.lineId;
                   inTransaction(db!, () => {
-                    setAllocation(db!, householdId, lineId, month, draft.amount, draft.incomeStreamId);
+                    setAllocation(
+                      db!,
+                      householdId,
+                      lineId,
+                      month,
+                      draft.amount,
+                      draft.incomeStreamId,
+                    );
                     setSavingsMonthTarget(db!, householdId, goal.id, month, draft.amount);
                   });
                   setAdding(false);

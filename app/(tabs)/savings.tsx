@@ -34,11 +34,14 @@ function ProgressBar({ value }: { value: number }) {
 }
 
 function monthsLeft(goal: GoalPlan, currentMonth: string): number {
-  return goal.months.filter((item) =>
-    item.saved < item.planned && item.month >= currentMonth &&
-    (!goal.periodType || !goal.startMonth ||
-      (item.month >= goal.startMonth && item.month <= goal.dueDate.slice(0, 7))))
-    .length;
+  return goal.months.filter(
+    (item) =>
+      item.saved < item.planned &&
+      item.month >= currentMonth &&
+      (!goal.periodType ||
+        !goal.startMonth ||
+        (item.month >= goal.startMonth && item.month <= goal.dueDate.slice(0, 7))),
+  ).length;
 }
 
 export default function SavingsScreen() {
@@ -201,7 +204,9 @@ export default function SavingsScreen() {
                 </Text>
               </View>
               <View className="flex-1 rounded-2xl bg-white/15 p-3">
-                <Text className="text-xs text-emerald-100">Budgeted in calendar {planner.year}</Text>
+                <Text className="text-xs text-emerald-100">
+                  Budgeted in calendar {planner.year}
+                </Text>
                 <Text className="mt-1 text-base font-bold text-white">
                   {formatXAF(planner.yearPlanned)}
                 </Text>
@@ -274,7 +279,6 @@ export default function SavingsScreen() {
                   <ProgressBar value={pct(monthSaved, monthPlanned)} />
                 </View>
               </View>
-
             </View>
           ) : (
             <View className="mt-4">
@@ -496,10 +500,23 @@ export default function SavingsScreen() {
                     <View className="mt-4 flex-row gap-2">
                       <View className="flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
                         <Text className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          SAVED / BUDGET {view === 'monthly' ? monthLabel(month, 'short').toUpperCase() : 'THIS MONTH'}
+                          SAVED / BUDGET{' '}
+                          {view === 'monthly'
+                            ? monthLabel(month, 'short').toUpperCase()
+                            : 'THIS MONTH'}
                         </Text>
                         <Text className="mt-0.5 text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {formatXAF(goal.months.find((item) => item.month === (view === 'monthly' ? month : currentMonth))?.saved ?? 0)} / {formatXAF(goal.months.find((item) => item.month === (view === 'monthly' ? month : currentMonth))?.planned ?? 0)}
+                          {formatXAF(
+                            goal.months.find(
+                              (item) => item.month === (view === 'monthly' ? month : currentMonth),
+                            )?.saved ?? 0,
+                          )}{' '}
+                          /{' '}
+                          {formatXAF(
+                            goal.months.find(
+                              (item) => item.month === (view === 'monthly' ? month : currentMonth),
+                            )?.planned ?? 0,
+                          )}
                         </Text>
                       </View>
                       <View className="flex-1 rounded-2xl bg-slate-50 dark:bg-slate-800 p-3">
@@ -536,42 +553,65 @@ export default function SavingsScreen() {
                         <Ionicons name="chevron-forward" size={16} color="#047857" />
                       </Pressable>
                     ) : null}
-                    {goal.months.filter((item) => item.reviewSnapshot).map((item) => (
-                      <View key={item.month} className="mt-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-900/30">
-                        <Text className="text-sm text-amber-900 dark:text-amber-200">
-                          {monthLabel(item.month)}: {item.transactionAmount > 0
-                            ? `Manual confirmation ${formatXAF(item.manualAmount)}; transactions ${formatXAF(item.transactionAmount)}. Are these the same payment? `
-                            : `Previously reviewed transactions were removed or moved. Keep the ${formatXAF(item.manualAmount)} manual confirmation? `}
-                          {item.needsReview
-                            ? 'Until reviewed, only the manual amount is counted.'
-                            : item.reviewChoice === 'both'
-                              ? 'Both amounts are currently counted.'
-                              : item.reviewChoice === 'manual'
-                                ? 'The manual amount is currently counted.'
-                                : 'Only transactions are currently counted.'}
-                        </Text>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: item.reviewChoice === 'transactions' }}
-                          onPress={() => review(goal.id, item.month, item.reviewSnapshot!, 'transactions')}
-                          className="mt-3 min-h-12 justify-center rounded-xl bg-emerald-600 px-3"
+                    {goal.months
+                      .filter((item) => item.reviewSnapshot)
+                      .map((item) => (
+                        <View
+                          key={item.month}
+                          className="mt-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-900/30"
                         >
-                          <Text className="text-center font-bold text-white">
-                            {item.transactionAmount > 0 ? 'Same payment: count transactions' : 'Exclude the manual amount'}
+                          <Text className="text-sm text-amber-900 dark:text-amber-200">
+                            {monthLabel(item.month)}:{' '}
+                            {item.transactionAmount > 0
+                              ? `Manual confirmation ${formatXAF(item.manualAmount)}; transactions ${formatXAF(item.transactionAmount)}. Are these the same payment? `
+                              : `Previously reviewed transactions were removed or moved. Keep the ${formatXAF(item.manualAmount)} manual confirmation? `}
+                            {item.needsReview
+                              ? 'Until reviewed, only the manual amount is counted.'
+                              : item.reviewChoice === 'both'
+                                ? 'Both amounts are currently counted.'
+                                : item.reviewChoice === 'manual'
+                                  ? 'The manual amount is currently counted.'
+                                  : 'Only transactions are currently counted.'}
                           </Text>
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: item.reviewChoice === (item.transactionAmount > 0 ? 'both' : 'manual') }}
-                          onPress={() => review(goal.id, item.month, item.reviewSnapshot!, item.transactionAmount > 0 ? 'both' : 'manual')}
-                          className="mt-2 min-h-12 justify-center rounded-xl border border-emerald-600 px-3"
-                        >
-                          <Text className="text-center font-bold text-emerald-700 dark:text-emerald-300">
-                            {item.transactionAmount > 0 ? 'Different payments: count both' : 'Keep the manual amount'}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    ))}
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: item.reviewChoice === 'transactions' }}
+                            onPress={() =>
+                              review(goal.id, item.month, item.reviewSnapshot!, 'transactions')
+                            }
+                            className="mt-3 min-h-12 justify-center rounded-xl bg-emerald-600 px-3"
+                          >
+                            <Text className="text-center font-bold text-white">
+                              {item.transactionAmount > 0
+                                ? 'Same payment: count transactions'
+                                : 'Exclude the manual amount'}
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{
+                              selected:
+                                item.reviewChoice ===
+                                (item.transactionAmount > 0 ? 'both' : 'manual'),
+                            }}
+                            onPress={() =>
+                              review(
+                                goal.id,
+                                item.month,
+                                item.reviewSnapshot!,
+                                item.transactionAmount > 0 ? 'both' : 'manual',
+                              )
+                            }
+                            className="mt-2 min-h-12 justify-center rounded-xl border border-emerald-600 px-3"
+                          >
+                            <Text className="text-center font-bold text-emerald-700 dark:text-emerald-300">
+                              {item.transactionAmount > 0
+                                ? 'Different payments: count both'
+                                : 'Keep the manual amount'}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ))}
                     {goal.hasAmbiguousLines ? (
                       <Text className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
                         A savings category is linked to more than one goal. Its transactions are not

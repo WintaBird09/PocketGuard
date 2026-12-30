@@ -11,6 +11,7 @@ import { countInbox } from '@/src/data/inbox';
 import { totalOwedToYou } from '@/src/data/loans';
 import { effectiveNow, monthKeyForDate } from '@/src/domain/dates';
 import { Banner } from '@/src/ui/controls';
+import { InstallApp } from '@/src/ui/InstallApp';
 import { PageLayout } from '@/src/ui/PageLayout';
 import { formatXAF } from '@/src/ui/theme';
 import { useDatabase } from '@/src/ui/useDatabase';
@@ -154,6 +155,7 @@ export default function MoreScreen() {
       {(dbError ?? loaded.failure) ? (
         <Banner tone="error">{dbError ?? loaded.failure ?? ''}</Banner>
       ) : null}
+      <InstallApp />
       <View className="gap-3">
         {items.map((item) => (
           <Link key={item.title} href={item.href} asChild>

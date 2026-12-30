@@ -30,8 +30,19 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
+      "name": "Pocket Guard",
+      "shortName": "Pocket Guard",
+      "description": "Offline-first personal budgeting, spending and savings tracker.",
+      "lang": "en",
+      "themeColor": "#0F172A",
+      "backgroundColor": "#F8FAFC",
+      "display": "standalone",
+      "orientation": "any",
+      "startUrl": "/",
+      "scope": "/",
       "favicon": "./assets/favicon.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "output": "single"
     },
     "plugins": [
       [
@@ -78,7 +89,10 @@
           "senderId": "MobileMoney"
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-asset",
+      "expo-font",
+      "expo-sqlite"
     ],
     "extra": {
       "eas": {

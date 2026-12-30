@@ -1,7 +1,38 @@
 # Pocket Guard
 
-Offline-first personal budgeting app for Android. Sign-in is required before use, and each
-account's data is stored in its own local database on the device.
+Offline-first personal budgeting app for Android and the web (installable PWA). Sign-in is
+required before use, and each account's data is stored in its own local database on each device.
+
+## Web / progressive web app
+
+- Install dependencies with `npm ci`. Run `npm run web` for the development site, or
+  `npm run build:web` to produce a deployable PWA in `dist/`.
+- Run `npm run preview:web` to serve the production build at `http://localhost:4173`. Run
+  `npm run test:pwa` in another terminal to test installation metadata, deep links, offline
+  reloads and offline SQLite writes in Chrome. Set `CHROME_PATH` if Chrome/Chromium is not in a
+  standard location and `PWA_URL` if the preview uses a different URL. The test mocks Supabase;
+  it does not require a real account and must not be pointed at live data.
+- Use HTTPS in production (localhost is permitted for local testing). The service worker and
+  SQLite worker require it. Serve the app at the domain root and configure SPA fallback to
+  `index.html` for non-file routes such as `/login`, `/auth/callback` and `/auth/reset-password`.
+  Set `Cross-Origin-Embedder-Policy: credentialless` and `Cross-Origin-Opener-Policy: same-origin`
+  on responses. The Expo Router plugin sets these headers for Expo Hosting; other hosts must set
+  them explicitly. Do not cache `sw.js` or `register-sw.js` immutably. The service worker is
+  generated from the production export, not the Expo development server.
+- In Supabase Auth, add the production `https://<your-domain>/auth/callback` and
+  `https://<your-domain>/auth/reset-password` URLs to the redirect allow-list, alongside the
+  existing native `pocketguard://` redirects. For local tests add
+  `http://localhost:4173/auth/callback` and `http://localhost:4173/auth/reset-password` (or your
+  chosen preview port). Supabase's Site URL and email templates must point to the appropriate
+  environment. The web uses the current origin; preview and production are different origins.
+- Install using **More → Pocket Guard on your device**, the browser's install action, or, on
+  iPhone/iPad, **Share → Add to Home Screen**. The first visit must be online. The installed
+  app caches its shell, SQLite worker/WASM and assets; signed-in offline data is stored in
+  browser-origin storage (OPFS). Use the same account and wait for sync before switching devices.
+- Android-specific SMS capture, native notifications and device biometric/PIN overrides remain
+  native. Browser speech recognition depends on browser support and may use a browser vendor's
+  service; it is not promised offline. Web data is not a cloud backup: clear browser/site data
+  only after confirming sync. Loans and repayments are still excluded from cloud sync.
 
 ## Accounts and data isolation
 
@@ -16,8 +47,8 @@ account's data is stored in its own local database on the device.
   pre-accounts build adopts the existing on-device data; later accounts start empty.
 - Sign-out keeps that account's unsynced changes on the device. Scheduled alerts are cancelled.
 - Supabase: enable the Email provider (password) and add the redirect URLs
-  `pocketguard://auth/callback` and `pocketguard://auth/reset-password` (the second one is
-  required for the "Forgot password?" email link). Set `EXPO_PUBLIC_SUPABASE_URL` and
+  `pocketguard://auth/callback` and `pocketguard://auth/reset-password`, plus the web URLs above
+  (the reset URL is required for the "Forgot password?" email link). Set `EXPO_PUBLIC_SUPABASE_URL` and
   `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env` and in the EAS production environment.
 - Forgot password: the login screen links to a form that emails a one-time recovery link
   (the response never reveals whether the address has an account). Opening the link on the

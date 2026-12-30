@@ -213,7 +213,11 @@ export const transactions = {
       const status = draft.status ?? 'confirmed';
       const recurringIncomeMonth = draft.recurring_income_month ?? null;
       let incomeStreamId = draft.income_stream_id ?? null;
-      if (draft.income_stream_id === undefined && (draft.direction === 'expense' || draft.direction === 'savings') && draft.line_id) {
+      if (
+        draft.income_stream_id === undefined &&
+        (draft.direction === 'expense' || draft.direction === 'savings') &&
+        draft.line_id
+      ) {
         const allocation = prepareStatement(
           db,
           `SELECT income_stream_id FROM allocations

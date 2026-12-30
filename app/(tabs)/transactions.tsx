@@ -348,7 +348,9 @@ export default function TransactionsScreen() {
             </Text>
           </View>
           <View className="min-w-0 flex-1 rounded-2xl bg-slate-100 p-3 dark:bg-slate-800">
-            <Text className="text-xs font-semibold text-slate-600 dark:text-slate-300">Entries</Text>
+            <Text className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Entries
+            </Text>
             <Text className="mt-1 text-base font-extrabold text-slate-900 dark:text-slate-100">
               {totals.count}
             </Text>
@@ -460,7 +462,9 @@ export default function TransactionsScreen() {
                         numberOfLines={2}
                         className="flex-1 text-base font-bold text-slate-900 dark:text-slate-100"
                       >
-                        {item.note || item.lineName || (isTransfer ? 'Transfer' : isSavings ? 'Savings' : 'Income')}
+                        {item.note ||
+                          item.lineName ||
+                          (isTransfer ? 'Transfer' : isSavings ? 'Savings' : 'Income')}
                       </Text>
                       <Text className="text-base font-extrabold" style={{ color }}>
                         {isExpense || isSavings ? '-' : isTransfer ? '' : '+'}
@@ -475,8 +479,8 @@ export default function TransactionsScreen() {
                         {isSavings
                           ? `Savings · ${item.lineName ?? 'Goal'}`
                           : isTransfer
-                          ? 'Transfer · not counted as spending'
-                          : `${item.lineName ?? (item.direction === 'income' ? 'Income' : 'No category')} · ${item.overrideReason ? 'Override' : item.source}`}
+                            ? 'Transfer · not counted as spending'
+                            : `${item.lineName ?? (item.direction === 'income' ? 'Income' : 'No category')} · ${item.overrideReason ? 'Override' : item.source}`}
                       </Text>
                       <Text className="text-xs font-medium text-slate-500 dark:text-slate-400">
                         {new Date(item.occurredAt).toLocaleTimeString('en-GB', {

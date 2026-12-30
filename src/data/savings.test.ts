@@ -33,48 +33,96 @@ describe('persisted savings commitments', () => {
   it('records savings separately while updating its goal, budget, activity, and cash flow', () => {
     db = new Database(':memory:');
     runMigrations(db as never);
-    db.prepare("INSERT INTO households (id, household_id, name) VALUES ('h1', 'h1', 'Personal')").run();
-    const goalId = addSavingsGoalForPeriod(db as never, 'h1', {
-      name: 'Children', monthlyAmount: 90000, periodType: 'month',
-    }, '2026-12');
+    db.prepare(
+      "INSERT INTO households (id, household_id, name) VALUES ('h1', 'h1', 'Personal')",
+    ).run();
+    const goalId = addSavingsGoalForPeriod(
+      db as never,
+      'h1',
+      {
+        name: 'Children',
+        monthlyAmount: 90000,
+        periodType: 'month',
+      },
+      '2026-12',
+    );
     const goal = getSavingsPlanner(db as never, 'h1', 2026, '2026-12').goals[0];
-    const submission = submitExpense(db as never, 'h1', {
-      lineId: goal.lineIds[0], savingsGoalId: goalId, amount: 50000,
-      note: '', occurredOn: '2026-12-10',
-    }, true);
+    const submission = submitExpense(
+      db as never,
+      'h1',
+      {
+        lineId: goal.lineIds[0],
+        savingsGoalId: goalId,
+        amount: 50000,
+        note: '',
+        occurredOn: '2026-12-10',
+      },
+      true,
+    );
     expect(submission.saved).toBe(true);
     if (!submission.saved) throw new Error('Expected savings transaction to be saved.');
     expect(submission.transaction).toMatchObject({ direction: 'savings', savings_goal_id: goalId });
-    expect(getSavingsPlanner(db as never, 'h1', 2026, '2026-12').goals[0].months[0])
-      .toMatchObject({ planned: 90000, saved: 50000 });
+    expect(getSavingsPlanner(db as never, 'h1', 2026, '2026-12').goals[0].months[0]).toMatchObject({
+      planned: 90000,
+      saved: 50000,
+    });
     expect(getMonthPlan(db as never, 'h1', '2026-12').lines[0].spent).toBe(50000);
     expect(listActivity(db as never, 'h1', { month: '2026-12' })[0].direction).toBe('savings');
-    expect(getHomeDashboardSnapshot(db as never, 'h1', '2026-12').summary)
-      .toMatchObject({ spent: 0, remaining: -50000 });
-    expect(() => submitExpense(db as never, 'h1', {
-      lineId: goal.lineIds[0], amount: 1, note: '', occurredOn: '2026-12-10',
-    })).toThrow('Choose Savings');
+    expect(getHomeDashboardSnapshot(db as never, 'h1', '2026-12').summary).toMatchObject({
+      spent: 0,
+      remaining: -50000,
+    });
+    expect(() =>
+      submitExpense(db as never, 'h1', {
+        lineId: goal.lineIds[0],
+        amount: 1,
+        note: '',
+        occurredOn: '2026-12-10',
+      }),
+    ).toThrow('Choose Savings');
   });
 
   it('locks deletion until 30 days after the latest transaction, including deleted transactions', () => {
     db = new Database(':memory:');
     runMigrations(db as never);
-    db.prepare("INSERT INTO households (id, household_id, name) VALUES ('h1', 'h1', 'Personal')").run();
-    const empty = addSavingsGoalForPeriod(db as never, 'h1', {
-      name: 'Empty', monthlyAmount: 100, periodType: 'month',
-    }, '2026-12');
+    db.prepare(
+      "INSERT INTO households (id, household_id, name) VALUES ('h1', 'h1', 'Personal')",
+    ).run();
+    const empty = addSavingsGoalForPeriod(
+      db as never,
+      'h1',
+      {
+        name: 'Empty',
+        monthlyAmount: 100,
+        periodType: 'month',
+      },
+      '2026-12',
+    );
     deleteSavingsGoal(db as never, 'h1', empty);
-    const goalId = addSavingsGoalForPeriod(db as never, 'h1', {
-      name: 'Children', monthlyAmount: 100, periodType: 'month',
-    }, '2026-12');
+    const goalId = addSavingsGoalForPeriod(
+      db as never,
+      'h1',
+      {
+        name: 'Children',
+        monthlyAmount: 100,
+        periodType: 'month',
+      },
+      '2026-12',
+    );
     const goal = getSavingsPlanner(db as never, 'h1', 2026, '2026-12').goals[0];
     const payment = transactions.add(db as never, 'h1', {
-      occurred_at: '2026-12-10T12:00:00Z', amount: 50, direction: 'savings',
-      line_id: goal.lineIds[0], savings_goal_id: goalId,
+      occurred_at: '2026-12-10T12:00:00Z',
+      amount: 50,
+      direction: 'savings',
+      line_id: goal.lineIds[0],
+      savings_goal_id: goalId,
     });
     transactions.add(db as never, 'h1', {
-      occurred_at: '2026-12-01T12:00:00Z', amount: 10, direction: 'savings',
-      line_id: goal.lineIds[0], savings_goal_id: goalId,
+      occurred_at: '2026-12-01T12:00:00Z',
+      amount: 10,
+      direction: 'savings',
+      line_id: goal.lineIds[0],
+      savings_goal_id: goalId,
     });
     deleteTransaction(db as never, 'h1', payment.id);
     setLocalDateOverride('2027-01-08');
@@ -329,7 +377,14 @@ describe('persisted savings commitments', () => {
     expect(read()).toMatchObject({ saved: 45000, needsReview: false });
     db.prepare('UPDATE transactions SET deleted_at = ? WHERE id = ?').run('2026-12-20', payment.id);
     expect(read()).toMatchObject({ saved: 40000, needsReview: true });
-    reviewSavingsMonth(db as never, 'h1', goalId, '2026-12', read().reviewSnapshot!, 'transactions');
+    reviewSavingsMonth(
+      db as never,
+      'h1',
+      goalId,
+      '2026-12',
+      read().reviewSnapshot!,
+      'transactions',
+    );
     expect(read()).toMatchObject({ saved: 0, needsReview: false });
   });
 
@@ -376,7 +431,9 @@ describe('persisted savings commitments', () => {
     const planner = getSavingsPlanner(db as never, 'h1', 2026, '2026-12');
     expect(planner.goals[0].months[0]).toMatchObject({ planned: 120000, saved: 0 });
     expect(planner.goals[0].commitments).toHaveLength(1);
-    expect(db.prepare('SELECT planned_amount FROM allocations WHERE month = ?').get('2026-12')).toEqual({
+    expect(
+      db.prepare('SELECT planned_amount FROM allocations WHERE month = ?').get('2026-12'),
+    ).toEqual({
       planned_amount: 120000,
     });
   });
@@ -384,23 +441,44 @@ describe('persisted savings commitments', () => {
   it('creates a rolling twelve-month goal and updates its target when a budget changes', () => {
     db = new Database(':memory:');
     runMigrations(db as never);
-    db.prepare(`INSERT INTO households (id, household_id, name) VALUES ('h1', 'h1', 'Personal');`).run();
-    const goalId = addSavingsGoalForPeriod(db as never, 'h1', {
-      name: 'Children', monthlyAmount: 100000, periodType: 'year',
-    }, '2026-12');
+    db.prepare(
+      `INSERT INTO households (id, household_id, name) VALUES ('h1', 'h1', 'Personal');`,
+    ).run();
+    const goalId = addSavingsGoalForPeriod(
+      db as never,
+      'h1',
+      {
+        name: 'Children',
+        monthlyAmount: 100000,
+        periodType: 'year',
+      },
+      '2026-12',
+    );
     let goal = getSavingsPlanner(db as never, 'h1', 2026, '2026-12').goals[0];
     expect(goal).toMatchObject({
-      id: goalId, periodType: 'year', startMonth: '2026-12',
-      dueDate: '2027-11-30', target: 1200000,
+      id: goalId,
+      periodType: 'year',
+      startMonth: '2026-12',
+      dueDate: '2027-11-30',
+      target: 1200000,
     });
     expect(goal.commitments).toHaveLength(12);
     setSavingsMonthTarget(db as never, 'h1', goalId, '2027-01', 70000);
     goal = getSavingsPlanner(db as never, 'h1', 2027, '2027-01').goals[0];
     expect(goal).toMatchObject({ target: 1170000 });
     expect(goal.months.find((item) => item.month === '2027-01')).toMatchObject({ planned: 70000 });
-    expect(() => addSavingsGoalForPeriod(db as never, 'h1', {
-      name: 'children', monthlyAmount: 100000, periodType: 'month',
-    }, '2027-01')).toThrow('already exists');
+    expect(() =>
+      addSavingsGoalForPeriod(
+        db as never,
+        'h1',
+        {
+          name: 'children',
+          monthlyAmount: 100000,
+          periodType: 'month',
+        },
+        '2027-01',
+      ),
+    ).toThrow('already exists');
   });
 
   it('does not guess which goal owns transactions on a shared category', () => {

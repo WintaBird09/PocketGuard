@@ -244,13 +244,18 @@ function syncSavingsTarget(
     ).run(id, householdId, goalId, lineId, month, amount, now, now);
   }
   appendOutboxEntry(db, householdId, 'savings_commitments', id, 'upsert');
-  if (goal.period_type && typeof goal.start_month === 'string' && typeof goal.due_date === 'string') {
+  if (
+    goal.period_type &&
+    typeof goal.start_month === 'string' &&
+    typeof goal.due_date === 'string'
+  ) {
     const total = prepare(
       `SELECT COALESCE(SUM(planned_amount), 0) AS total FROM savings_commitments
        WHERE household_id = ? AND goal_id = ? AND deleted_at IS NULL AND month BETWEEN ? AND ?;`,
     ).get(householdId, goalId, goal.start_month, goal.due_date.slice(0, 7));
-    prepare('UPDATE savings_goals SET target_amount = ?, updated_at = ? WHERE id = ? AND household_id = ?;')
-      .run(Number(total?.total ?? 0), now, goalId, householdId);
+    prepare(
+      'UPDATE savings_goals SET target_amount = ?, updated_at = ? WHERE id = ? AND household_id = ?;',
+    ).run(Number(total?.total ?? 0), now, goalId, householdId);
     appendOutboxEntry(db, householdId, 'savings_goals', goalId, 'upsert');
   }
 }

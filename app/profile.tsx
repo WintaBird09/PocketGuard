@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Alert, Image, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
 
 import { useAuth } from '@/src/auth/AuthProvider';
 import { getAvatarUri, removeAvatar, saveAvatar } from '@/src/auth/avatar';
@@ -115,9 +115,16 @@ export default function ProfileScreen() {
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.6,
+        base64: Platform.OS === 'web',
       });
       if (result.canceled || !result.assets[0]) return;
-      const uri = saveAvatar(user.id, result.assets[0].uri);
+      const asset = result.assets[0];
+      const uri = saveAvatar(
+        user.id,
+        Platform.OS === 'web' && asset.base64
+          ? `data:${asset.mimeType ?? 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri,
+      );
       setAvatar((current) => ({ uri, version: current.version + 1 }));
     } catch (cause) {
       setAvatarNotice({ tone: 'error', text: errorText(cause, 'Unable to use that photo.') });
@@ -225,7 +232,11 @@ export default function ProfileScreen() {
         >
           {avatar.uri ? (
             <Image
-              source={{ uri: `${avatar.uri}?v=${avatar.version}` }}
+              source={{
+                uri: avatar.uri.startsWith('data:')
+                  ? avatar.uri
+                  : `${avatar.uri}?v=${avatar.version}`,
+              }}
               className="h-24 w-24 rounded-full"
             />
           ) : (

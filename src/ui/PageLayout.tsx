@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type ImageSourcePropType,
 } from 'react-native';
@@ -44,14 +45,16 @@ export function PageLayout({
   useCurrency(); // re-render when the currency label changes
   const insets = useSafeAreaInsets();
   const segments = useSegments();
+  const { width } = useWindowDimensions();
+  const wideWeb = Platform.OS === 'web' && width >= 768;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const padding = compact ? 16 : 20;
+  const padding = wideWeb ? 32 : compact ? 16 : 20;
   // The tab bar already reserves the bottom inset, so only stack screens add it.
   const underTabs = segments[0] === '(tabs)';
 
   useFocusEffect(
     useCallback(() => {
-      if (!keyboardAware) return;
+      if (!keyboardAware || Platform.OS === 'web') return;
       const subscription = Keyboard.addListener('keyboardDidShow', () => {
         const input = TextInput.State.currentlyFocusedInput();
         if (input) scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(input, 24, true);
@@ -77,6 +80,7 @@ export function PageLayout({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         contentContainerStyle={{
+          ...(wideWeb ? { width: '100%', maxWidth: 1080, alignSelf: 'center' } : {}),
           paddingHorizontal: padding + Math.max(insets.left, insets.right),
           paddingTop: padding + insets.top,
           paddingBottom: padding + (underTabs ? 0 : insets.bottom),

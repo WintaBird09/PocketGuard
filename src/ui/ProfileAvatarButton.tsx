@@ -33,7 +33,9 @@ export function ProfileAvatarButton({ size = 56 }: { size?: number }) {
     >
       {photo.uri ? (
         <Image
-          source={{ uri: `${photo.uri}?v=${photo.version}` }}
+          source={{
+            uri: photo.uri.startsWith('data:') ? photo.uri : `${photo.uri}?v=${photo.version}`,
+          }}
           style={{ width: size, height: size }}
         />
       ) : (

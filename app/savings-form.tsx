@@ -27,8 +27,8 @@ export default function SavingsFormScreen() {
     : '';
   const monthlyAmount = Number(amount.replace(/[\s,]/g, ''));
   const target = monthlyAmount * (period === 'year' ? 12 : 1);
-  const validAmount = Number.isSafeInteger(monthlyAmount) && monthlyAmount > 0 &&
-    Number.isSafeInteger(target);
+  const validAmount =
+    Number.isSafeInteger(monthlyAmount) && monthlyAmount > 0 && Number.isSafeInteger(target);
 
   const save = () => {
     if (!db || !householdId) return;
@@ -36,7 +36,12 @@ export default function SavingsFormScreen() {
     try {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(startMonth)) throw new Error('Choose a starting month.');
       if (!validAmount) throw new Error('Enter a positive whole savings amount.');
-      addSavingsGoalForPeriod(db, householdId, { name, monthlyAmount, periodType: period }, startMonth);
+      addSavingsGoalForPeriod(
+        db,
+        householdId,
+        { name, monthlyAmount, periodType: period },
+        startMonth,
+      );
       scheduleNotificationRefresh();
       router.back();
     } catch (cause) {
@@ -57,7 +62,9 @@ export default function SavingsFormScreen() {
       {(dbError ?? error) ? <Banner tone="error">{dbError ?? error ?? ''}</Banner> : null}
       <View className="gap-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4">
         <View>
-          <Text className="mb-1 text-sm font-semibold text-slate-700 dark:text-slate-200">Goal name</Text>
+          <Text className="mb-1 text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Goal name
+          </Text>
           <TextInput
             accessibilityLabel="Goal name"
             placeholder="e.g. Children's fund"
@@ -67,9 +74,15 @@ export default function SavingsFormScreen() {
           />
         </View>
         <View>
-          <Text className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">How long?</Text>
+          <Text className="mb-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+            How long?
+          </Text>
           <View className="flex-row gap-2">
-            <Chip label="One month" active={period === 'month'} onPress={() => setPeriod('month')} />
+            <Chip
+              label="One month"
+              active={period === 'month'}
+              onPress={() => setPeriod('month')}
+            />
             <Chip label="12 months" active={period === 'year'} onPress={() => setPeriod('year')} />
           </View>
         </View>
@@ -101,7 +114,8 @@ export default function SavingsFormScreen() {
           </Text>
         ) : null}
         <Text className="text-xs text-slate-500 dark:text-slate-400">
-          This creates a linked savings budget. Money counts as saved only when you record a payment.
+          This creates a linked savings budget. Money counts as saved only when you record a
+          payment.
         </Text>
       </View>
       <View className="mt-5 gap-3">

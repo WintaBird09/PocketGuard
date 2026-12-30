@@ -84,7 +84,8 @@ export function HomeBudgetPreview({
   onOpen: () => void;
 }) {
   const lines = dashboard.lines.filter((line) => line.kind !== 'savings').slice(0, 3);
-  const spendingPlanned = dashboard.lines.filter((line) => line.kind !== 'savings')
+  const spendingPlanned = dashboard.lines
+    .filter((line) => line.kind !== 'savings')
     .reduce((sum, line) => sum + line.planned, 0);
   const progress =
     spendingPlanned > 0
@@ -223,12 +224,12 @@ export function HomeRecentPreview({
               item.direction === 'savings'
                 ? `Savings · ${item.lineName ?? 'Goal'}`
                 : item.direction === 'expense'
-                ? [item.lineName, item.incomeStreamName ? `from ${item.incomeStreamName}` : null]
-                    .filter(Boolean)
-                    .join(' · ')
-                : item.direction === 'income'
-                  ? (item.incomeStreamName ?? 'Income')
-                  : 'Transfer';
+                  ? [item.lineName, item.incomeStreamName ? `from ${item.incomeStreamName}` : null]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : item.direction === 'income'
+                    ? (item.incomeStreamName ?? 'Income')
+                    : 'Transfer';
             return (
               <Pressable
                 key={item.id}

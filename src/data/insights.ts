@@ -89,7 +89,8 @@ function aggregateRange(
       sources.set(sourceName, (sources.get(sourceName) ?? 0) + amount);
       transactionCount += 1;
     } else if (transaction.direction === 'expense' || transaction.direction === 'savings') {
-      if (transaction.direction === 'savings' || transaction.line_kind === 'savings') saved += amount;
+      if (transaction.direction === 'savings' || transaction.line_kind === 'savings')
+        saved += amount;
       else expenses += amount;
       transactionCount += 1;
       if (!transaction.line_id) uncategorizedCount += 1;
